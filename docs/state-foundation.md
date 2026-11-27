@@ -14,10 +14,12 @@ Copy [.env.example](../.env.example) to a repository-root `.env` file and config
 | Setting | Meaning |
 |---|---|
 | `GCP_PROJECT_ID` | Existing target GCP project ID, rather than its display name or numeric project number |
-| `GCP_REGION` | Region for the state bucket and subsequent hosting resources; template value `us-east5` |
+| `GCP_REGION` | Single region for hosting, state storage, and the credential secret; template value `us-central1`; VM zone is derived |
+| `GCP_MACHINE_TYPE` | Required VM sizing; template value `e2-custom-2-4096`; review costs before changing |
 | `BASE_DOMAIN` | Base DNS domain, such as `example.com`, used to derive `vtt.example.com` and `game.vtt.example.com` |
 | `FOUNDRY_IMAGE_TAG` | Exact three-part Felddy Foundry 14 image tag; floating tags are rejected |
 | `FOUNDRY_VERSION` | Exact two-part Foundry 14 application release supplied to the container |
+| `FOUNDRY_SECRET_VERSION` | Numeric Secret Manager version to activate the runtime; empty keeps the VM stopped |
 
 Scripts read `.env` directly using Node.js's dotenv parser. They do not execute its contents, load `.env.local`, or change the CLI's default project. Keep actual project and domain settings local.
 
@@ -44,7 +46,7 @@ npm run infra:fmt
 npm run infra:validate
 ```
 
-Bootstrap enables `storage.googleapis.com` if necessary, resolves the project number from GCP, and creates a deterministic bucket named `foundry-tofu-state-<resolved-project-number>` in `GCP_REGION`. It enables uniform bucket-level access, public access prevention, and object versioning. It verifies the bucket's project and location before updating an existing bucket. Re-running bootstrap reuses the matching bucket and reapplies these protections.
+Bootstrap enables `storage.googleapis.com` if necessary, resolves the project number from GCP, and creates `foundry-tofu-state-<resolved-project-number>-<region>` in `GCP_REGION`. It enables uniform bucket-level access, public access prevention, and object versioning. Existing bucket ownership and location must match the configuration before updates are made.
 
 The bucket uses the Standard storage class and incurs storage and operation charges. This storage class is separate from the VM's Standard Network Service Tier; see the [networking design](design.md#dns-and-player-access). State versions and soft-deleted objects can accumulate; retention and cleanup policy changes should preserve recovery requirements. The bucket uses the target project's inherited IAM permissions. Bootstrap adds no public or additional identity grants; deployment administrators must review inherited access and grant other deployment identities only the required bucket permissions.
 
@@ -64,7 +66,7 @@ npm run infra:apply
 npm run infra:verify
 ```
 
-Review the plan before applying. The foundation reads the existing project, saves sensitive outputs for its ID and derived hostnames, and records the pinned container image and Foundry release as outputs for later hosting provisioning. Its OpenTofu configuration declares no cloud resources. The actual cloud changes in this implementation are the bootstrap bucket settings and enabling the Storage API if required.
+Review the plan before applying. The foundation reads the existing project, saves sensitive outputs for its ID and derived hostnames, and records the pinned container image and Foundry release. The same OpenTofu root also includes the [hosting infrastructure](hosting-infrastructure.md), so plan/apply includes those resources and access grants. Bootstrap separately manages the state bucket settings and enables the Storage API if required.
 
 Apply uses the saved plan in ignored `infrastructure/.local/foundation.tfplan` and requires a plan context matching the current environment. Verify checks the remote state outputs and the GCS state object's existence without writing a local copy of deployment state. Re-run plan after configuration changes. Do not commit or share generated plans, backend metadata, or pulled state.
 

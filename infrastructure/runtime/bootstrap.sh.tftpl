@@ -1,0 +1,56 @@
+#!/bin/sh
+set -eu
+export DEBIAN_FRONTEND=noninteractive
+if ! command -v node >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
+  apt-get update -q
+  apt-get install -y -q ca-certificates nodejs docker.io docker-compose
+fi
+install -d -m 0700 /opt/foundry
+printf '%s' '${runtime_base64}' | base64 -d > /opt/foundry/runtime.mjs
+printf '%s' '${config_base64}' | base64 -d > /opt/foundry/runtime-config.json
+chmod 0600 /opt/foundry/runtime-config.json
+chmod 0700 /opt/foundry/runtime.mjs
+cat > /etc/systemd/system/foundry.service <<'UNIT'
+[Unit]
+Description=Foundry VTT with pinned Secret Manager credentials
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/node /opt/foundry/runtime.mjs start
+ExecStop=/usr/bin/docker compose -f /opt/foundry/compose.json down --timeout 120
+TimeoutStartSec=600
+TimeoutStopSec=150
+Restart=on-failure
+RestartSec=30
+UMask=0077
+UNIT
+cat > /etc/systemd/system/foundry-proxy.service <<'UNIT'
+[Unit]
+Description=Start Foundry HTTPS after DNS delegation is ready
+After=foundry.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/node /opt/foundry/runtime.mjs proxy
+UMask=0077
+UNIT
+cat > /etc/systemd/system/foundry-proxy.timer <<'UNIT'
+[Unit]
+Description=Check Foundry public DNS readiness
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=30
+
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now docker.service
+systemctl enable --now foundry-proxy.timer
+systemctl restart foundry.service

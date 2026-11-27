@@ -6,8 +6,10 @@ export function parseConfiguration(text) {
   const projectId = values.GCP_PROJECT_ID;
   const baseDomain = values.BASE_DOMAIN;
   const region = values.GCP_REGION;
+  const machineType = values.GCP_MACHINE_TYPE;
   const foundryImageTag = values.FOUNDRY_IMAGE_TAG;
   const foundryVersion = values.FOUNDRY_VERSION;
+  const foundrySecretVersion = values.FOUNDRY_SECRET_VERSION || '';
   if (!projectId || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId)) {
     throw new Error('Set GCP_PROJECT_ID to a valid GCP project ID in .env.');
   }
@@ -16,15 +18,19 @@ export function parseConfiguration(text) {
     throw new Error('Set BASE_DOMAIN to a DNS domain without a scheme, path, or trailing dot.');
   }
   if (!region || !/^[a-z]+-[a-z]+[0-9]+$/.test(region)) {
-    throw new Error('Set GCP_REGION to a GCP region such as us-east5 in .env.');
+    throw new Error('Set GCP_REGION to a GCP region such as us-central1 in .env.');
   }
+  if (!machineType || !/^[a-z][a-z0-9-]+$/.test(machineType)) throw new Error('Set GCP_MACHINE_TYPE to a GCP machine type name in .env.');
   if (!foundryImageTag || !/^14\.\d+\.\d+$/.test(foundryImageTag)) {
     throw new Error('Set FOUNDRY_IMAGE_TAG to an exact Felddy 14 image tag, such as 14.370.1.');
   }
   if (!foundryVersion || !/^14\.\d+$/.test(foundryVersion)) {
     throw new Error('Set FOUNDRY_VERSION to an exact Foundry 14 release, such as 14.371.');
   }
-  return { projectId, baseDomain: baseDomain.toLowerCase(), region, foundryImageTag, foundryVersion };
+  if (foundrySecretVersion && !/^[1-9][0-9]*$/.test(foundrySecretVersion)) {
+    throw new Error('FOUNDRY_SECRET_VERSION must be an explicit positive version number, or empty to keep the VM stopped.');
+  }
+  return { projectId, baseDomain: baseDomain.toLowerCase(), region, machineType, foundryImageTag, foundryVersion, foundrySecretVersion };
 }
 
 export function loadConfiguration(root) {

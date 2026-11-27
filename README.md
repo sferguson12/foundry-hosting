@@ -12,6 +12,8 @@ Implementation is incremental: manual VM lifecycle, authenticated browser-based 
 - [Agent guidance](AGENTS.md): high-level conventions for working in this repository.
 - [State foundation implementation](docs/state-foundation.md): Node.js bootstrap, GCS remote state, and OpenTofu commands.
 - [Phase 1 hosting plan](docs/hosting-plan.md): provisioning, Secret Manager delivery, runtime startup, and manual delegation.
+- [Hosting infrastructure implementation](docs/hosting-infrastructure.md): provisioning commands, resource protections, and console secret-entry instructions.
+- [Hosting runtime implementation](docs/hosting-runtime.md): secret retrieval, ordered startup, DNS updates, and HTTPS activation.
 
 Independent implementations will have separate documentation under `docs/`.
 
@@ -19,7 +21,7 @@ Independent implementations will have separate documentation under `docs/`.
 
 A dedicated GCP project must exist before deployment; project creation is outside the provisioning scope. Provisioning assumes a fresh deployment. Supply the target project's ID locally as `GCP_PROJECT_ID` in a repository-root `.env` file copied from [.env.example](.env.example). Keep the local file excluded from version control and omit actual project identifiers from documentation and committed files.
 
-Set `GCP_REGION` in the same local `.env` file for both the state bucket and hosting resources. The template uses `us-east5`, the region assumed by the sizing and cost estimates below.
+Set `GCP_REGION` and `GCP_MACHINE_TYPE` in the same local `.env` file. The template uses `us-central1` and `e2-custom-2-4096`. `GCP_REGION` is the single region setting for hosting, state storage, and the credential secret. The VM zone is derived from the available zones in that region; there is no independent zone setting.
 
 Set `BASE_DOMAIN` in the same local `.env` file to the base domain managed at the existing DNS provider, without a scheme, path, or trailing dot. The domain administrator must be able to add NS delegation records for its `vtt` subdomain.
 
@@ -31,9 +33,9 @@ See [deployment preconditions](docs/design.md#deployment-preconditions) for the 
 
 | Property | Configuration |
 |---|---|
-| Region | `GCP_REGION` (template: `us-east5`) |
-| Machine type | `e2-medium` |
-| CPU | 2 shared vCPUs (1 sustained vCPU equivalent) |
+| Region | `GCP_REGION` (template: `us-central1`) |
+| Machine type | `GCP_MACHINE_TYPE` (template: `e2-custom-2-4096`) |
+| CPU | 2 full vCPUs with the template machine type |
 | Memory | 4 GiB |
 | OS | Debian 13 |
 | Boot disk | 15 GiB standard Persistent Disk (`pd-standard`) |
@@ -43,7 +45,7 @@ See [deployment preconditions](docs/design.md#deployment-preconditions) for the 
 
 The VM remains stopped when not in use. Compute and ephemeral public IP charges apply while running; persistent storage remains billable while stopped.
 
-If CPU performance is insufficient, change to `e2-custom-2-4096` for two full vCPUs and 4 GiB RAM. Disk capacity can be expanded in place, with filesystem expansion if required. If HDD performance is insufficient, replace the boot disk with a balanced SSD (`pd-balanced`) using a snapshot and disk replacement procedure.
+Adjust `GCP_MACHINE_TYPE` after validating performance, capacity availability, and pricing. `e2-medium` is a lower-cost shared-core alternative with 4 GiB RAM. Disk capacity can be expanded in place, with filesystem expansion if required. If HDD performance is insufficient, replace the boot disk with a balanced SSD (`pd-balanced`) using a snapshot and disk replacement procedure.
 
 The initial disk size assumes a relatively small Foundry installation and must be validated against actual storage consumption.
 
@@ -105,11 +107,11 @@ A reserved static public IPv4 address is avoided because idle address charges un
 
 Provision the VM, persistent disk, firewall, service account, Cloud DNS zone, Secret Manager secret container, Docker Compose, Foundry and Caddy. Populate credentials separately, then configure runtime retrieval, automatic DNS updates and application startup on boot. Follow the [hosting implementation plan](docs/hosting-plan.md).
 
-Start and stop manually using the GCP console or CLI (zone and instance name are examples):
+Start and stop manually using the GCP console or the project-aware Node.js commands, which derive the zone from deployed state:
 
 ```bash
-gcloud compute instances start foundry --zone=us-east5-a
-gcloud compute instances stop foundry --zone=us-east5-a
+npm run infra:start
+npm run infra:stop
 ```
 
 Players can access the game only while the VM is running and Foundry is ready.
@@ -203,7 +205,7 @@ Persistent Disk preserves data across VM shutdowns and container replacement, bu
 
 ## Estimated Operating Costs
 
-Illustrative `us-east5` on-demand rates in USD, based on November 2026 planning assumptions. Verify actual rates before deployment.
+Illustrative `us-central1` on-demand rates in USD for the template `e2-custom-2-4096` sizing, based on November 2026 planning assumptions. Verify actual rates for the configured region and machine type before deployment.
 
 | Fixed resource | Monthly | Annual |
 |---|---:|---:|
@@ -213,32 +215,32 @@ Illustrative `us-east5` on-demand rates in USD, based on November 2026 planning 
 
 | Runtime resource | Hourly |
 |---|---:|
-| e2-medium | $0.03351 |
+| e2-custom-2-4096 | $0.05808 |
 | Ephemeral public IPv4 | $0.00500 |
-| **Total** | **$0.03851** |
+| **Total** | **$0.06308** |
 
 ```text
-Annual Cost = $9.60 + ($0.03851 × Annual Runtime Hours)
+Annual Cost = $9.60 + ($0.06308 × Annual Runtime Hours)
 ```
 
 | Monthly runtime | Annual cost | Savings vs. hypothetical $100/year hosting |
 |---:|---:|---:|
 | 0 hours | $9.60 | 90.4% |
-| 5 hours | $11.91 | 88.1% |
-| 6 hours | $12.37 | 87.6% |
-| 10 hours | $14.22 | 85.8% |
-| 20 hours | $18.84 | 81.2% |
-| 40 hours | $28.08 | 71.9% |
-| 80 hours | $46.57 | 53.4% |
-| 180 hours | $92.78 | 7.2% |
+| 5 hours | $13.38 | 86.6% |
+| 6 hours | $14.14 | 85.9% |
+| 10 hours | $17.17 | 82.8% |
+| 20 hours | $24.74 | 75.3% |
+| 40 hours | $39.88 | 60.1% |
+| 80 hours | $70.16 | 29.8% |
+| 180 hours | $145.85 | -45.9% |
 
-For intermittent usage of 6–20 hours per month, baseline infrastructure costs are approximately $12–19 per year. Cloud Run and standard IAP are expected to introduce no material additional cost at this usage level, assuming free-tier eligibility and no additional paid domain-mapping infrastructure.
+For intermittent usage of 6–20 hours per month, baseline infrastructure costs are approximately $14–25 per year with the template sizing. Cloud Run and standard IAP are expected to introduce no material additional cost at this usage level, assuming free-tier eligibility and no additional paid domain-mapping infrastructure.
 
 Secret Manager is expected to fit within its billing-account-wide free allowance at this usage; retained secret versions and other projects can affect charges. See the [credential cost assumptions](docs/design.md#configuration-and-credential-delivery). Estimates exclude paid Secret Manager usage, internet outbound transfer, backup storage and operations, remote state storage and operations, DNS queries, container registry storage and domain registration. Other applicable free-tier allowances are not included in the baseline estimate.
 
 ## Infrastructure Management
 
-Use **OpenTofu** for reproducible infrastructure as code, provisioning Compute Engine, disks, firewall rules, DNS, service accounts, IAM, Cloud Run, IAP and backup storage within the existing GCP project. OpenTofu is the selected provisioning tool. VM initialization may use cloud-init or startup scripts; that choice remains undecided.
+Use **OpenTofu** for reproducible infrastructure as code, provisioning Compute Engine, disks, firewall rules, DNS, service accounts, IAM, Cloud Run, IAP and backup storage within the existing GCP project. OpenTofu is the selected provisioning tool. Use Compute Engine startup scripts for OS initialization and Node.js with systemd for credential retrieval, DNS updates, and runtime startup.
 
 Store OpenTofu state in GCS using the `gcs` backend, with state locking, bucket object versioning, and restricted access. Create the backend bucket first through the GCP console or `gcloud`, then initialize OpenTofu against that remote backend before provisioning resources. See the [remote state design](docs/design.md#infrastructure-management) for details.
 
@@ -251,7 +253,7 @@ Store OpenTofu state in GCS using the `gcs` backend, with state locking, bucket 
 | Secret Manager runtime delivery | Restrict credential access and keep secret payloads out of infrastructure state; target free-tier usage |
 | Compute Engine rather than Cloud Run for Foundry | Conventional persistent filesystem semantics and no Cloud Run request-duration limit on WebSockets |
 | On-demand VM | Low runtime cost for intermittent use |
-| e2-medium | Initial CPU and memory sizing |
+| Environment-configured machine type | Template uses two full vCPUs and 4 GiB RAM; sizing and cost changes remain explicit |
 | Standard HDD, 15 GiB | Low fixed cost; expand or upgrade as needed |
 | Docker and Felddy image | Simplified runtime dependency management |
 | Ephemeral IP | Avoid idle static IP charges |

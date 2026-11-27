@@ -2,6 +2,8 @@
 
 Implement manually operated Foundry hosting after establishing the [state foundation](state-foundation.md). Follow the [project design](design.md), including Standard Tier networking, pinned Foundry releases, persistent data, and [Secret Manager credential delivery](design.md#configuration-and-credential-delivery).
 
+Use the [hosting infrastructure implementation](hosting-infrastructure.md) for provisioning commands and console-based credential entry. Runtime activation follows credential population.
+
 ## Preconditions
 
 - Configure the target project, region, base domain, and exact Foundry image and application pins locally as described in [.env.example](../.env.example).

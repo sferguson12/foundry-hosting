@@ -11,8 +11,11 @@
     "infra:plan": "node infrastructure/scripts/foundation.mjs plan",
     "infra:apply": "node infrastructure/scripts/foundation.mjs apply",
     "infra:verify": "node infrastructure/scripts/foundation.mjs verify",
+    "infra:details": "node infrastructure/scripts/foundation.mjs details",
+    "infra:start": "node infrastructure/scripts/foundation.mjs start",
+    "infra:stop": "node infrastructure/scripts/foundation.mjs stop",
     "infra:fmt": "node infrastructure/scripts/foundation.mjs fmt",
     "infra:validate": "node infrastructure/scripts/foundation.mjs validate",
-    "test": "node --test infrastructure/scripts/config.test.mjs"
+    "test": "node --test infrastructure/scripts/config.test.mjs infrastructure/runtime/runtime.test.mjs"
   }
 }

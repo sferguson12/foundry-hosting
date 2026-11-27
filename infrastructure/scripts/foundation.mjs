@@ -8,7 +8,7 @@ const root = new URL('../../', import.meta.url);
 const infrastructure = fileURLToPath(new URL('../', import.meta.url));
 const local = join(infrastructure, '.local');
 const command = process.argv[2];
-const commands = ['check', 'bootstrap', 'init', 'plan', 'apply', 'verify', 'fmt', 'validate'];
+const commands = ['check', 'bootstrap', 'init', 'plan', 'apply', 'verify', 'details', 'start', 'stop', 'fmt', 'validate'];
 
 function findExecutable(name) {
   for (const directory of (process.env.PATH ?? '').split(delimiter)) {
@@ -96,7 +96,7 @@ async function main() {
   console.log('Active GCP project and billing verified.');
   if (command === 'check') return;
 
-  const bucket = `foundry-tofu-state-${project.projectNumber}`;
+  const bucket = `foundry-tofu-state-${project.projectNumber}-${config.region}`;
   const bucketUrl = `gs://${bucket}`;
   const projectFlag = `--project=${config.projectId}`;
   assertBackend(bucket, { optional: command === 'bootstrap' || command === 'init' });
@@ -133,8 +133,10 @@ async function main() {
     TF_VAR_project_id: config.projectId,
     TF_VAR_base_domain: config.baseDomain,
     TF_VAR_region: config.region,
+    TF_VAR_machine_type: config.machineType,
     TF_VAR_foundry_image_tag: config.foundryImageTag,
     TF_VAR_foundry_version: config.foundryVersion,
+    TF_VAR_foundry_secret_version: config.foundrySecretVersion,
     TF_IN_AUTOMATION: 'true',
     TF_LOG: 'OFF',
   };
@@ -153,7 +155,15 @@ async function main() {
       throw new Error('Create a plan for the current environment with npm run infra:plan before applying.');
     }
     tofu(['apply', '-input=false', '-no-color', '-lock-timeout=60s', '.local/foundation.tfplan']);
-  } else if (command === 'verify') {
+  } else if (command === 'start' || command === 'stop') {
+    const state = JSON.parse(tofu(['state', 'pull'], false).stdout);
+    const hosting = state.outputs?.hosting?.value;
+    if (!hosting?.instance_name || !hosting.zone?.startsWith(`${config.region}-`)) {
+      throw new Error('Provision the configured regional hosting resources before changing VM status.');
+    }
+    gcloud(['compute', 'instances', command, hosting.instance_name, `--zone=${hosting.zone}`, projectFlag]);
+    console.log(`Foundry VM ${command === 'start' ? 'started; runtime readiness follows boot' : 'stopped'}.`);
+  } else if (command === 'verify' || command === 'details') {
     const state = JSON.parse(tofu(['state', 'pull'], false).stdout);
     if (state.outputs?.project_id?.value !== config.projectId ||
         state.outputs?.entry_hostname?.value !== `vtt.${config.baseDomain}` ||
@@ -165,6 +175,39 @@ async function main() {
     cloudJson(['storage', 'objects', 'describe', `${bucketUrl}/foundry/hosting/default.tfstate`, projectFlag]);
     assertBackend(bucket);
     console.log('Remote state object and deployment outputs verified; no local deployment state exists.');
+    if (state.outputs?.hosting) {
+      const hosting = state.outputs.hosting.value;
+      const instance = cloudJson(['compute', 'instances', 'describe', hosting.instance_name, `--zone=${hosting.zone}`, projectFlag]);
+      if (instance.machineType?.split('/').at(-1) !== config.machineType ||
+          !instance.zone?.split('/').at(-1)?.startsWith(`${config.region}-`) ||
+          instance.networkInterfaces?.[0]?.accessConfigs?.[0]?.networkTier !== 'STANDARD' ||
+          instance.disks?.[0]?.autoDelete !== false || instance.deletionProtection !== true ||
+          instance.serviceAccounts?.[0]?.email !== hosting.vm_account ||
+          !instance.serviceAccounts?.[0]?.scopes?.includes('https://www.googleapis.com/auth/cloud-platform')) {
+        throw new Error('Deployed VM sizing, region, networking, disk protection, or runtime identity differs from the design.');
+      }
+      const diskName = instance.disks[0].source.split('/').at(-1);
+      const disk = cloudJson(['compute', 'disks', 'describe', diskName, `--zone=${hosting.zone}`, projectFlag]);
+      if (!disk.type.endsWith('/pd-standard') || Number(disk.sizeGb) !== 15) {
+        throw new Error('Deployed boot disk does not match the expected type and size.');
+      }
+      const secretPolicy = cloudJson(['secrets', 'get-iam-policy', hosting.secret_id, projectFlag]);
+      if (!secretPolicy.bindings?.some(binding => binding.role === 'roles/secretmanager.secretAccessor' &&
+          binding.members?.includes(`serviceAccount:${hosting.vm_account}`))) {
+        throw new Error('The runtime secret access grant is missing.');
+      }
+      const zone = cloudJson(['dns', 'managed-zones', 'describe', hosting.dns_zone, projectFlag]);
+      if (zone.dnsName !== `vtt.${config.baseDomain}.`) throw new Error('Unexpected DNS delegation zone.');
+      console.log(`Hosting verified: STANDARD networking, persistent disk, secret IAM, and DNS zone. VM status: ${instance.status}.`);
+      if (command === 'details') {
+        const versions = cloudJson(['secrets', 'versions', 'list', hosting.secret_id, projectFlag]);
+        console.log(`Foundry secret: ${hosting.secret_url}`);
+        console.log(`Enabled secret versions: ${versions.filter(version => version.state === 'ENABLED').map(version => version.name.split('/').at(-1)).join(', ') || 'none'}`);
+        console.log(`DNS nameservers: ${zone.nameServers.join(', ')}`);
+      }
+    } else if (command === 'details') {
+      throw new Error('Provision hosting resources before requesting their details.');
+    }
   }
 }
 

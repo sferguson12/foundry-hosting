@@ -1,0 +1,47 @@
+# Hosting Runtime Implementation
+
+The [hosting infrastructure](hosting-infrastructure.md) installs the runtime through a Compute Engine startup script. A thin shell entry point installs Debian's Node.js, Docker, and Compose packages and registers systemd services. Runtime logic is written in Node.js in `infrastructure/runtime/runtime.mjs`.
+
+## Activation
+
+Populate the four-key JSON secret through the console as described in the infrastructure documentation. Put only the numeric version in local `.env` as `FOUNDRY_SECRET_VERSION`. Keep the version empty to provision a stopped VM. The VM zone is derived automatically within `GCP_REGION`.
+
+```sh
+npm test
+npm run infra:fmt
+npm run infra:validate
+npm run infra:plan
+npm run infra:apply
+npm run infra:verify
+```
+
+The startup script is stored in VM metadata and contains only source code and non-secret configuration. Actual credential values are retrieved on the VM, using its attached service account and the selected numeric secret version. The Node.js code checks the API payload's CRC32C checksum, validates all four fields, verifies that the delivery directory is on tmpfs, and creates an owner-readable file for container UID 1000. The file is mounted read-only at `/run/secrets/config.json` without putting its contents into Compose environment variables.
+
+The runtime creates `/opt/foundry/compose.json`, `/opt/foundry/Caddyfile`, and persistent data directories. Foundry uses the configured exact image and application release, hostname `foundry-vtt`, `/data/container_cache`, and HTTPS proxy settings. Telemetry is disabled. The application port is published only on host loopback for readiness checks. Caddy uses the exact image tag `2.11.9`, with persistent certificate/configuration storage and public TCP 80/443.
+
+## Boot and Restart Ordering
+
+Use `npm run infra:start` and `npm run infra:stop` from the repository root for manual VM lifecycle operations. They use the configured project and the zone recorded in remote state. Starting a VM incurs runtime charges; applying infrastructure with a selected secret version can also start a stopped VM.
+
+The Compute Engine startup script runs at each VM boot and starts `foundry.service` after installing required packages and writing runtime configuration. That service loads and validates the pinned secret, updates both Phase 1 DNS A records to the ephemeral IPv4 address with a 30-second TTL, and recreates the pinned Foundry container. It waits for an HTTP response on loopback before declaring startup complete.
+
+`foundry-proxy.timer` checks public DNS every 30 seconds. Caddy starts only after both configured hostnames resolve to the VM's current address. This allows manual parent-domain delegation after provisioning and avoids premature public certificate requests.
+
+Docker's automatic restart policy is disabled so containers cannot start on a new boot before the RAM-backed secret has been reconstructed. Restart the service to repeat credential retrieval and configuration:
+
+```sh
+sudo systemctl restart foundry.service
+sudo systemctl status foundry.service foundry-proxy.timer
+```
+
+These commands run on the VM through an authorized administrative connection. Foundry stops gracefully through Compose with a 120-second timeout. The service retries failed startup operations after 30 seconds; credential or DNS API errors stop Foundry without printing payloads. Unexpected container failures after successful startup require a service restart; automatic activity monitoring and shutdown belong to a later phase.
+
+Changing startup metadata on a running VM does not automatically execute the new script. After an approved configuration or secret-version change, apply the plan and deliberately stop/start the VM to run the updated boot configuration. Subsequent boots reuse the selected releases and secret version.
+
+## Validation and Manual Handoff
+
+The Node.js tests cover credential integrity, required-field validation, scoped DNS changes, fixed release settings, and read-only file mounts. OpenTofu validation checks infrastructure schema. Actual image compatibility, secret retrieval, container readiness, admin authentication, license binding, and restart behavior require deployment validation.
+
+Manually configure NS delegation using the nameservers from `npm run infra:details`. After propagation, verify public HTTPS and WebSockets at the configured game hostname. Any Foundry license-agreement acceptance shown in the application must be completed by the operator. Runtime readiness alone does not establish completed license acceptance or migrated game compatibility.
+
+Before hosting production games, validate independent backups and recovery as required by the design. The persistent disk is not a backup; application-generated license and administrator files under `/data` must be protected along with worlds and assets.

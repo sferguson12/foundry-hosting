@@ -1,0 +1,73 @@
+# Hosting Infrastructure Implementation
+
+This implementation provisions the infrastructure described in the [Phase 1 hosting plan](hosting-plan.md). Foundry activation follows separate credential population and runtime configuration.
+
+## Resources and Configuration
+
+Use the local environment settings documented in [.env.example](../.env.example) and the [state foundation](state-foundation.md). Run all commands from the repository root. OpenTofu configuration is in `infrastructure/hosting.tf` and shares the existing GCS backend.
+
+| Resource | Configuration |
+|---|---|
+| Required APIs | Compute Engine, Cloud DNS, IAM, IAP, OS Login, Secret Manager; remain enabled on removal from state |
+| Network | Dedicated custom VPC and regional `10.77.0.0/24` subnet |
+| Public ingress | TCP 80/443 to the VM service account; Foundry's application port is not exposed |
+| Administrative ingress | SSH only from IAP's `35.235.240.0/20` range; OS Login enabled and project SSH keys blocked |
+| DNS | Public zone for `vtt.${BASE_DOMAIN}` with destruction protection |
+| Runtime identity | Dedicated `foundry-vm` service account with `cloud-platform` OAuth scope |
+| DNS permissions | Custom record-update role bound to the Foundry zone only |
+| Credential access | Secret Accessor bound to the Foundry credential secret only |
+| Secret | Empty `foundry-credentials` container with a replica in `GCP_REGION` and deletion protection |
+| Boot disk | Separate 15 GiB `pd-standard` disk initialized from Debian 13, protected against destruction and retained on VM deletion |
+| VM | Required `GCP_MACHINE_TYPE` (template `e2-custom-2-4096`) in the first available zone alphabetically within `GCP_REGION`; Shielded VM enabled, explicit `STANDARD` IPv4 networking, deletion protection |
+
+An empty `FOUNDRY_SECRET_VERSION` provisions the VM with `desired_status = "TERMINATED"`. Selecting a numeric secret version changes the desired status to `RUNNING` and activates the [runtime startup](hosting-runtime.md). Storage, DNS, state storage, and any paid secret usage remain billable while the VM is stopped. VM creation may briefly incur runtime and IPv4 charges before it is stopped. Review plans carefully: applying with a selected secret version can start a manually stopped VM.
+
+The boot disk's initialization source is retained across subsequent image-family changes or adoption of a restored disk to prevent unintended replacement. Changing region, subnet, or disk initialization requires reviewing any proposed replacement and protecting existing game data. Destruction protection must be deliberately removed before retiring protected resources. For a fresh installation without game data, unused resources from failed provisioning attempts can be deleted and recreated. An `UP` zone can still lack capacity for a particular machine type.
+
+`GCP_REGION` controls all regional placement, including the state bucket and secret replica. The zone is derived and cannot be independently overridden. For an empty installation, recreate regional resources when changing region and copy only small state and credential configuration as necessary. Avoid paid relocation or disk/image transfer operations for disposable resources. Migration of populated game disks requires a separate data-preservation procedure.
+
+## Provision and Verify
+
+```sh
+npm run infra:check
+npm run infra:fmt
+npm run infra:validate
+npm test
+npm run infra:plan
+npm run infra:apply
+npm run infra:verify
+npm run infra:details
+```
+
+Review the plan before applying. Applying enables APIs and creates hosting resources and access grants. It does not upload or read credential payloads. `infra:verify` checks remote state and deployed networking, disk retention and size, runtime identity and OAuth scope, credential access grant, and DNS zone identity. `infra:details` additionally displays the secret console link, enabled version numbers, and nameservers; it does not display secret values.
+
+Browser authentication, billing, and IAM prerequisites are described in the state foundation documentation. IAP SSH also requires the administrator to hold the appropriate IAP tunnel and OS Login permissions; this implementation does not grant administrative access to additional users.
+
+## Populate Foundry Credentials in the Console
+
+1. Run `npm run infra:details` and open the displayed Secret Manager link.
+2. Open the secret's **Versions** tab and choose **Add new version**.
+3. Enter one valid JSON object with these keys, replacing every placeholder with its private value:
+
+   ```json
+   {
+     "foundry_username": "<Foundry website username or email>",
+     "foundry_password": "<Foundry website password>",
+     "foundry_license_key": "<Foundry license key>",
+     "foundry_admin_key": "<Foundry setup administrator password>"
+   }
+   ```
+
+4. Save the version and note its numeric version identifier. Communicate only that identifier when coordinating activation.
+
+Use JSON escaping for quotes and backslashes in values. Keep the payload out of chat, committed files, OpenTofu inputs, and VM metadata. Secret versions are created outside OpenTofu and are preserved by subsequent applies.
+
+## Activation and DNS Handoff
+
+Once an enabled numeric secret version has been selected, set `FOUNDRY_SECRET_VERSION` locally, review a new plan, and apply to activate the [Node.js runtime](hosting-runtime.md). Validate the secret in the runtime without printing values. Verify both VM and container restart behavior before accepting the deployment.
+
+Use the nameservers from `infra:details` to manually delegate the `vtt` subdomain at the existing parent DNS provider. The zone initially contains NS and SOA records; runtime DNS updates supply the A records. Public game access and TLS validation follow delegation and propagation.
+
+## Validation Boundaries
+
+Formatting, configuration validation, and Node.js tests are local checks. Plan/apply, deployed-resource verification, and secret version metadata checks require GCP access. DNS delegation, secret payload validation, application readiness, HTTPS, WebSockets, persistent-data restart checks, and backup recovery must be verified during activation. Record deployment-specific results outside shared repository documentation.

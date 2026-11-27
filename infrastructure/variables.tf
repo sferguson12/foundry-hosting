@@ -14,7 +14,17 @@ variable "region" {
 
   validation {
     condition     = can(regex("^[a-z]+-[a-z]+[0-9]+$", var.region))
-    error_message = "Supply a GCP region such as us-east5."
+    error_message = "Supply a GCP region such as us-central1."
+  }
+}
+
+variable "machine_type" {
+  description = "VM machine type supplied from GCP_MACHINE_TYPE in the local environment."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]+$", var.machine_type))
+    error_message = "Supply a GCP machine type name."
   }
 }
 
@@ -35,6 +45,17 @@ variable "foundry_version" {
   validation {
     condition     = can(regex("^14\\.[0-9]+$", var.foundry_version))
     error_message = "Supply an exact Foundry 14 release, such as 14.371."
+  }
+}
+
+variable "foundry_secret_version" {
+  description = "Explicit Secret Manager credential version; empty keeps the VM stopped pending credential entry."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.foundry_secret_version == "" || can(regex("^[1-9][0-9]*$", var.foundry_secret_version))
+    error_message = "Use an explicit positive secret version number, or leave empty to keep the VM stopped."
   }
 }
 
