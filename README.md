@@ -219,12 +219,13 @@ Estimates exclude internet outbound transfer, backup storage and operations, DNS
 
 ## Infrastructure Management
 
-Use reproducible infrastructure as code. Terraform or OpenTofu are candidates for provisioning Compute Engine, disks, firewall rules, DNS, service accounts, IAM, Cloud Run, IAP and backup storage. VM initialization may use cloud-init or startup scripts. Final tooling remains undecided.
+Use **OpenTofu** for reproducible infrastructure as code, provisioning Compute Engine, disks, firewall rules, DNS, service accounts, IAM, Cloud Run, IAP and backup storage within the existing GCP project. OpenTofu is the selected provisioning tool. VM initialization may use cloud-init or startup scripts; that choice remains undecided.
 
 ## Architectural Decisions
 
 | Decision | Rationale |
 |---|---|
+| OpenTofu | Selected tool for reproducible infrastructure provisioning |
 | Compute Engine rather than Cloud Run for Foundry | Conventional persistent filesystem semantics and no Cloud Run request-duration limit on WebSockets |
 | On-demand VM | Low runtime cost for intermittent use |
 | e2-medium | Initial CPU and memory sizing |

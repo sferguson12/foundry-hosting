@@ -26,6 +26,12 @@ Each independent implementation must have separate documentation describing its 
 
 ## Architectural Direction
 
+### Infrastructure Management
+
+Use **OpenTofu** as the selected infrastructure-as-code tool. Provision Compute Engine, disks, firewall rules, DNS, service accounts, IAM, Cloud Run, IAP, and backup storage within the existing GCP project as each delivery phase requires. Keep provisioning configuration in `infrastructure/` and document implementation-specific setup and operations separately.
+
+VM initialization tooling remains undecided; cloud-init and startup scripts are candidates.
+
 ### Game Server
 
 Use an on-demand Compute Engine VM in `us-east5`, initially configured as follows:
@@ -107,7 +113,7 @@ The README's November 2026 planning estimate is approximately $12–19 annually 
 
 ## Open Decisions and Validation
 
-- Select reproducible provisioning tooling; Terraform and OpenTofu are candidates. Choose VM initialization tooling separately as needed.
+- Choose VM initialization tooling; cloud-init and startup scripts are candidates.
 - Measure cold startup, CPU and disk performance, and actual storage consumption. The README's 30–90 second startup estimate is unmeasured.
 - Validate DNS propagation and HTTPS readiness after ephemeral IP changes.
 - Validate Cloud Run custom domain mapping, infrastructure requirements, and associated costs.
