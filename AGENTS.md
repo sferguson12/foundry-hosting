@@ -11,6 +11,7 @@
 - Keep changes focused on the requested scope and consistent with the documented design.
 - Distinguish planned behavior, validated behavior, and unresolved decisions. Do not present proposals or estimates as verified facts.
 - Prefer simple, reproducible configuration and use OpenTofu for infrastructure as code, following the documented design.
+- Write application and automation code in Node.js. Use the configuration languages required by infrastructure and runtime tools where appropriate.
 - Use `infrastructure/` for provisioning and VM configuration, `src/` for application and service code, and `docs/` for design and implementation documentation.
 - Keep implementation-specific setup, commands, dependencies, deployment instructions, and verification results with the corresponding implementation documentation.
 - Update affected documentation when behavior or architectural decisions change.

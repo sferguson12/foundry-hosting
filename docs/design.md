@@ -22,7 +22,8 @@ Each independent implementation must have separate documentation describing its 
 
 - A dedicated GCP project must exist before deployment. Project creation is outside the provisioning scope; implementations provision resources within the supplied target project.
 - Provisioning assumes a fresh deployment. Adoption of pre-existing infrastructure requires separate implementation planning.
-- Supply the numeric GCP project number as `GCP_PROJECT_NUMBER` in a repository-root `.env` file. Copy [.env.example](../.env.example) to `.env` and fill in the value locally. The actual project number must not appear in documentation, committed configuration, or examples.
+- Supply the GCP project ID as `GCP_PROJECT_ID` in a repository-root `.env` file. Copy [.env.example](../.env.example) to `.env` and fill in the value locally. Actual project identifiers must not appear in documentation, committed configuration, or examples.
+- Supply `GCP_REGION` in the same local `.env` file for both the state bucket and hosting resources. The template uses `us-east5`; sizing and cost estimates assume this region. Changing the region requires revalidating availability and pricing. An existing state bucket's location must match the configured region; moving state requires an explicit migration.
 - Keep `.env` local and excluded from version control. Each implementation must document how it loads this environment file and explicitly targets the supplied project before provisioning or changing resources.
 - Supply `BASE_DOMAIN` in the same local `.env` file as the base domain managed at the existing DNS provider, without a scheme, path, or trailing dot. The domain administrator must be able to add NS delegation records for its `vtt` subdomain. Keep the deployment-specific value local and use example domains in shared documentation.
 
@@ -38,7 +39,7 @@ VM initialization tooling remains undecided; cloud-init and startup scripts are 
 
 ### Game Server
 
-Use an on-demand Compute Engine VM in `us-east5`, initially configured as follows:
+Use an on-demand Compute Engine VM in the region supplied by `GCP_REGION` (template: `us-east5`), initially configured as follows:
 
 | Resource | Initial choice |
 |---|---|
@@ -46,6 +47,7 @@ Use an on-demand Compute Engine VM in `us-east5`, initially configured as follow
 | OS | Debian 13 |
 | Boot disk | 15 GiB standard Persistent Disk (`pd-standard`) |
 | Public address | Ephemeral IPv4 |
+| Network Service Tier | Standard (`STANDARD`) for the VM's public IPv4 connection |
 | Runtime | Docker Compose with the Felddy Foundry VTT image |
 | Proxy | Caddy for HTTPS and WebSockets |
 
@@ -56,6 +58,10 @@ Compute Engine provides the conventional persistent filesystem and long-lived co
 Validate initial sizing against actual usage. The README identifies `e2-custom-2-4096`, disk expansion, and migration to `pd-balanced` as potential upgrades if performance or capacity requires them.
 
 ### DNS and Player Access
+
+Use **Standard Tier** for the VM's regional external IPv4 connection. This selects lower-cost internet routing, with latency and reliability to be validated for game sessions. GCP's default is Premium Tier; provisioning must explicitly set `network_tier = "STANDARD"` in `google_compute_instance.network_interface.access_config` and verify the deployed API field `networkInterfaces[].accessConfigs[].networkTier` is `STANDARD`. An inherited project default is insufficient to express this requirement. See [Network Service Tiers](https://docs.cloud.google.com/network-tiers/docs/overview) and the [Google provider configuration reference](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/compute_instance#network_tier).
+
+This choice applies to the VM's public connection. Cloud Storage access uses its own service networking and pricing; a bucket's Standard storage class is separate from Network Service Tiers. Review networking and pricing separately for later Cloud Run services and any additional resources.
 
 Delegate `vtt.${BASE_DOMAIN}` from the existing DNS provider to a Cloud DNS public managed zone. Keep the base domain with its existing provider. Derive the permanent entry hostname as `vtt.${BASE_DOMAIN}` and the direct game hostname as `game.vtt.${BASE_DOMAIN}`. All `example.com` names below are placeholders for the configured base domain.
 
@@ -115,13 +121,14 @@ Validate basic hosting before introducing later automation. Record implementatio
 
 Optimize for intermittent use while accounting for persistent storage and DNS costs when the VM is stopped. Runtime adds compute and ephemeral IPv4 costs. Avoid architectural additions that undermine this operating model without an explicit reason.
 
-The README's November 2026 planning estimate is approximately $12–19 annually for 6–20 runtime hours per month. This is an illustrative baseline, not a measured bill or verified current quote. Verify rates before deployment and account for excluded costs such as outbound transfer, backups, DNS queries, registry storage, and domain registration. Cloud Run and IAP cost assumptions depend on eligibility and the selected domain configuration.
+The README's November 2026 planning estimate is approximately $12–19 annually for 6–20 runtime hours per month. This is an illustrative baseline, not a measured bill or verified current quote. Verify rates before deployment and account for excluded costs such as outbound transfer, backups, remote state storage and operations, DNS queries, registry storage, and domain registration. Cloud Run and IAP cost assumptions depend on eligibility and the selected domain configuration.
 
 ## Open Decisions and Validation
 
 - Choose VM initialization tooling; cloud-init and startup scripts are candidates.
 - Measure cold startup, CPU and disk performance, and actual storage consumption. The README's 30–90 second startup estimate is unmeasured.
 - Validate DNS propagation and HTTPS readiness after ephemeral IP changes.
+- Verify explicit `STANDARD` VM access configuration in the OpenTofu plan and deployed resource, and validate game latency and connection reliability with Standard Tier routing.
 - Validate Cloud Run custom domain mapping, infrastructure requirements, and associated costs.
 - Validate IAP and OAuth configuration for external Google accounts.
 - Define reliable idle detection, the idle threshold, and graceful shutdown behavior.

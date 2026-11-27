@@ -2,3 +2,13 @@
 .env
 .env.*
 !.env.example
+
+# OpenTofu initialization, local settings, plans, and recovery state
+**/.terraform/
+**/.local/
+**/.tools/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log

@@ -1,0 +1,175 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+import { loadConfiguration, verifyProject, verifyBucket } from './config.mjs';
+
+const root = new URL('../../', import.meta.url);
+const infrastructure = fileURLToPath(new URL('../', import.meta.url));
+const local = join(infrastructure, '.local');
+const command = process.argv[2];
+const commands = ['check', 'bootstrap', 'init', 'plan', 'apply', 'verify', 'fmt', 'validate'];
+
+function findExecutable(name) {
+  for (const directory of (process.env.PATH ?? '').split(delimiter)) {
+    const candidate = join(directory.replace(/^"|"$/g, ''), name);
+    if (existsSync(candidate)) return candidate;
+  }
+  throw new Error(`Install ${name} and make it available on PATH.`);
+}
+
+function run(executable, args, { env = {}, visible = false, allowFailure = false } = {}) {
+  const result = spawnSync(executable, args, {
+    cwd: infrastructure,
+    env: { ...process.env, CLOUDSDK_CORE_DISABLE_FILE_LOGGING: 'true', ...env },
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+    stdio: visible ? 'inherit' : 'pipe',
+    windowsHide: true,
+  });
+  if (result.error) throw new Error(`Could not start ${executable}: ${result.error.message}`);
+  if (result.status !== 0 && !allowFailure) {
+    const error = new Error(`Command failed (${result.status}). ${result.stderr?.trim() ?? ''}`);
+    throw error;
+  }
+  return { status: result.status, stdout: result.stdout?.trim() ?? '' };
+}
+
+function gcloud(args) {
+  if (process.platform === 'win32') {
+    return run('pwsh', ['-NoProfile', '-NonInteractive', '-File', findExecutable('gcloud.ps1'), ...args, '--quiet']);
+  }
+  return run('gcloud', [...args, '--quiet']);
+}
+
+function cloudJson(args) {
+  return JSON.parse(gcloud([...args, '--format=json']).stdout);
+}
+
+function tofuExecutable() {
+  const name = process.platform === 'win32' ? 'tofu.exe' : 'tofu';
+  const installed = join(infrastructure, '.tools', 'opentofu', name);
+  return existsSync(installed) ? installed : findExecutable(name);
+}
+
+function writeBackend(bucket) {
+  mkdirSync(local, { recursive: true });
+  writeFileSync(join(local, 'backend.hcl'), `bucket = ${JSON.stringify(bucket)}\nprefix = "foundry/hosting"\n`);
+}
+
+function assertBackend(bucket, { optional = false } = {}) {
+  if (existsSync(join(infrastructure, 'terraform.tfstate')) || existsSync(join(infrastructure, 'terraform.tfstate.backup'))) {
+    throw new Error('Local deployment state exists. Recover or migrate it explicitly before continuing.');
+  }
+  const metadata = join(infrastructure, '.terraform', 'terraform.tfstate');
+  if (!existsSync(metadata)) {
+    if (optional) return;
+    throw new Error('Initialize the remote backend with npm run infra:init first.');
+  }
+  const backend = JSON.parse(readFileSync(metadata, 'utf8')).backend;
+  if (backend?.type !== 'gcs' || backend.config.bucket !== bucket || backend.config.prefix !== 'foundry/hosting') {
+    throw new Error('Initialized backend differs from the target. Use a separate checkout for a different deployment.');
+  }
+  const workspace = join(infrastructure, '.terraform', 'environment');
+  if ((process.env.TF_WORKSPACE && process.env.TF_WORKSPACE !== 'default') ||
+      (existsSync(workspace) && readFileSync(workspace, 'utf8').trim() !== 'default')) {
+    throw new Error('This deployment uses the default workspace only.');
+  }
+}
+
+async function main() {
+  if (!commands.includes(command) || process.argv.length !== 3) {
+    throw new Error(`Usage: node infrastructure/scripts/foundation.mjs <${commands.join('|')}>`);
+  }
+  if (command === 'fmt' || command === 'validate') {
+    run(tofuExecutable(), command === 'fmt' ? ['fmt', '-check', '-recursive'] : ['validate', '-no-color'], { visible: true });
+    return;
+  }
+
+  const config = loadConfiguration(root);
+  const accounts = cloudJson(['auth', 'list']).filter(account => account.status === 'ACTIVE');
+  if (accounts.length !== 1) throw new Error('Sign in to the intended account with gcloud auth login.');
+  const project = cloudJson(['projects', 'describe', config.projectId]);
+  verifyProject(project, config);
+  const billing = cloudJson(['billing', 'projects', 'describe', config.projectId, `--project=${config.projectId}`]);
+  if (billing.billingEnabled !== true) throw new Error('Enable billing on the target project before bootstrap.');
+  console.log('Active GCP project and billing verified.');
+  if (command === 'check') return;
+
+  const bucket = `foundry-tofu-state-${project.projectNumber}`;
+  const bucketUrl = `gs://${bucket}`;
+  const projectFlag = `--project=${config.projectId}`;
+  assertBackend(bucket, { optional: command === 'bootstrap' || command === 'init' });
+
+  if (command === 'bootstrap') {
+    const services = cloudJson(['services', 'list', '--enabled', projectFlag]);
+    if (!services.some(service => service.config?.name === 'storage.googleapis.com')) {
+      gcloud(['services', 'enable', 'storage.googleapis.com', projectFlag]);
+    }
+    const buckets = cloudJson(['storage', 'buckets', 'list', projectFlag]);
+    const exists = buckets.some(item => item.name === bucket || item.name === bucketUrl || item.id === bucket);
+    if (!exists) {
+      gcloud(['storage', 'buckets', 'create', bucketUrl, projectFlag, `--location=${config.region}`,
+        '--default-storage-class=STANDARD', '--uniform-bucket-level-access', '--public-access-prevention']);
+      console.log('Created the remote state bucket.');
+    }
+    const metadata = cloudJson(['storage', 'buckets', 'describe', bucketUrl, '--raw', projectFlag]);
+    if (String(metadata.projectNumber) !== String(project.projectNumber) || metadata.location?.toLowerCase() !== config.region) {
+      throw new Error('The existing bucket project or region differs from the deployment; no bucket settings changed.');
+    }
+    gcloud(['storage', 'buckets', 'update', bucketUrl, projectFlag,
+      '--uniform-bucket-level-access', '--public-access-prevention', '--versioning']);
+  }
+  verifyBucket(cloudJson(['storage', 'buckets', 'describe', bucketUrl, '--raw', projectFlag]), project.projectNumber, config.region);
+  console.log('State bucket ownership, region, versioning, and access protections verified.');
+  writeBackend(bucket);
+  if (command === 'bootstrap') return;
+
+  // A fresh token per command stays in the child process environment, never in files or CLI arguments.
+  const token = gcloud(['auth', 'print-access-token']).stdout;
+  if (!token || /\s/.test(token)) throw new Error('Unable to obtain an access token; run gcloud auth login.');
+  const env = {
+    GOOGLE_OAUTH_ACCESS_TOKEN: token,
+    TF_VAR_project_id: config.projectId,
+    TF_VAR_base_domain: config.baseDomain,
+    TF_VAR_region: config.region,
+    TF_IN_AUTOMATION: 'true',
+    TF_LOG: 'OFF',
+  };
+  const tofu = (args, visible = true) => run(tofuExecutable(), args, { env, visible });
+  if (command === 'init') {
+    tofu(['init', '-input=false', '-no-color', '-backend-config=.local/backend.hcl']);
+    assertBackend(bucket);
+    const metadata = readFileSync(join(infrastructure, '.terraform', 'terraform.tfstate'), 'utf8');
+    if (metadata.includes(token)) throw new Error('Unexpected credential persistence in backend metadata.');
+  } else if (command === 'plan') {
+    tofu(['plan', '-input=false', '-no-color', '-lock-timeout=60s', '-out=.local/foundation.tfplan']);
+    writeFileSync(join(local, 'plan-context.json'), JSON.stringify({ ...config, bucket }));
+  } else if (command === 'apply') {
+    const context = join(local, 'plan-context.json');
+    if (!existsSync(context) || readFileSync(context, 'utf8') !== JSON.stringify({ ...config, bucket })) {
+      throw new Error('Create a plan for the current environment with npm run infra:plan before applying.');
+    }
+    tofu(['apply', '-input=false', '-no-color', '-lock-timeout=60s', '.local/foundation.tfplan']);
+  } else if (command === 'verify') {
+    const state = JSON.parse(tofu(['state', 'pull'], false).stdout);
+    if (state.outputs?.project_id?.value !== config.projectId ||
+        state.outputs?.entry_hostname?.value !== `vtt.${config.baseDomain}` ||
+        state.outputs?.game_hostname?.value !== `game.vtt.${config.baseDomain}`) {
+      throw new Error('Remote state outputs differ from the current configuration.');
+    }
+    cloudJson(['storage', 'objects', 'describe', `${bucketUrl}/foundry/hosting/default.tfstate`, projectFlag]);
+    assertBackend(bucket);
+    console.log('Remote state object and deployment outputs verified; no local deployment state exists.');
+  }
+}
+
+main().catch(error => {
+  let message = error.message;
+  try {
+    const config = loadConfiguration(root);
+    for (const value of [config.projectId, config.baseDomain]) message = message.replaceAll(value, '[local setting]');
+  } catch { /* Configuration errors already omit values. */ }
+  console.error(message.replace(/ya29\.[^\s"']+/g, '[redacted token]'));
+  process.exitCode = 1;
+});

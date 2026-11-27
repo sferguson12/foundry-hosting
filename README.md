@@ -10,12 +10,15 @@ Implementation is incremental: manual VM lifecycle, authenticated browser-based 
 
 - [Project design](docs/design.md): goals, architectural direction, delivery phases, and open decisions.
 - [Agent guidance](AGENTS.md): high-level conventions for working in this repository.
+- [State foundation implementation](docs/state-foundation.md): Node.js bootstrap, GCS remote state, and OpenTofu commands.
 
 Independent implementations will have separate documentation under `docs/`.
 
 ## Deployment Preconditions
 
-A dedicated GCP project must exist before deployment; project creation is outside the provisioning scope. Provisioning assumes a fresh deployment. Supply the target project's numeric project number locally as `GCP_PROJECT_NUMBER` in a repository-root `.env` file copied from [.env.example](.env.example). Keep the local file excluded from version control and omit the actual project number from documentation and committed files.
+A dedicated GCP project must exist before deployment; project creation is outside the provisioning scope. Provisioning assumes a fresh deployment. Supply the target project's ID locally as `GCP_PROJECT_ID` in a repository-root `.env` file copied from [.env.example](.env.example). Keep the local file excluded from version control and omit actual project identifiers from documentation and committed files.
+
+Set `GCP_REGION` in the same local `.env` file for both the state bucket and hosting resources. The template uses `us-east5`, the region assumed by the sizing and cost estimates below.
 
 Set `BASE_DOMAIN` in the same local `.env` file to the base domain managed at the existing DNS provider, without a scheme, path, or trailing dot. The domain administrator must be able to add NS delegation records for its `vtt` subdomain.
 
@@ -27,13 +30,14 @@ See [deployment preconditions](docs/design.md#deployment-preconditions) for the 
 
 | Property | Configuration |
 |---|---|
-| Region | `us-east5` |
+| Region | `GCP_REGION` (template: `us-east5`) |
 | Machine type | `e2-medium` |
 | CPU | 2 shared vCPUs (1 sustained vCPU equivalent) |
 | Memory | 4 GiB |
 | OS | Debian 13 |
 | Boot disk | 15 GiB standard Persistent Disk (`pd-standard`) |
 | Public IP | Ephemeral IPv4 |
+| Network Service Tier | Standard (`STANDARD`) for the VM's public IPv4 connection |
 | Operating model | On demand |
 
 The VM remains stopped when not in use. Compute and ephemeral public IP charges apply while running; persistent storage remains billable while stopped.
@@ -51,6 +55,8 @@ Use [Caddy](https://caddyserver.com/) for automatic TLS, HTTPS reverse proxying 
 A future native installation can reuse the same data directory, replacing Docker with a compatible Node.js runtime, Foundry installation and systemd service.
 
 ## DNS and Networking
+
+Use **Standard Tier** for the VM's regional external IPv4 connection to control internet data-transfer costs. GCP defaults to Premium Tier, so hosting provisioning must explicitly set `network_tier = "STANDARD"` in the VM's `network_interface.access_config` block. Verify the planned and deployed tier; do not rely on an inherited project default. See [GCP Network Service Tiers](https://docs.cloud.google.com/network-tiers/docs/overview).
 
 Delegate a single subdomain, `vtt.example.com`, from the existing DNS provider to a Cloud DNS public managed zone. The parent domain remains with its existing provider. Delegation is a one-time NS record configuration.
 
@@ -223,7 +229,7 @@ Annual Cost = $9.60 + ($0.03851 × Annual Runtime Hours)
 
 For intermittent usage of 6–20 hours per month, baseline infrastructure costs are approximately $12–19 per year. Cloud Run and standard IAP are expected to introduce no material additional cost at this usage level, assuming free-tier eligibility and no additional paid domain-mapping infrastructure.
 
-Estimates exclude internet outbound transfer, backup storage and operations, DNS queries, container registry storage and domain registration. Other applicable free-tier allowances are not included in the baseline estimate.
+Estimates exclude internet outbound transfer, backup storage and operations, remote state storage and operations, DNS queries, container registry storage and domain registration. Other applicable free-tier allowances are not included in the baseline estimate.
 
 ## Infrastructure Management
 
@@ -243,6 +249,7 @@ Store OpenTofu state in GCS using the `gcs` backend, with state locking, bucket 
 | Standard HDD, 15 GiB | Low fixed cost; expand or upgrade as needed |
 | Docker and Felddy image | Simplified runtime dependency management |
 | Ephemeral IP | Avoid idle static IP charges |
+| Standard Tier VM networking | Select cost-oriented internet routing explicitly and avoid the Premium Tier default |
 | Delegated Cloud DNS zone | Automated DNS updates without migrating the parent domain |
 | Caddy | Automatic HTTPS and WebSocket proxying |
 | Separate Cloud Run services | Isolate public status checks from privileged startup |
@@ -253,6 +260,7 @@ Store OpenTofu state in GCS using the `gcs` backend, with state locking, bucket 
 
 - Actual cold-start duration, CPU performance, HDD performance and disk consumption.
 - DNS propagation and HTTPS readiness following IP changes.
+- Explicit Standard Tier configuration and deployed VM network tier; game latency and connection reliability with Standard Tier routing.
 - Cloud Run custom domain mapping and associated costs.
 - IAP configuration for external Google accounts.
 - Reliable idle detection and graceful shutdown.

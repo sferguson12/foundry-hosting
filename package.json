@@ -1,0 +1,18 @@
+{
+  "name": "foundry-gcp-hosting",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "tools:install": "node infrastructure/scripts/install-tofu.mjs",
+    "infra:check": "node infrastructure/scripts/foundation.mjs check",
+    "infra:bootstrap": "node infrastructure/scripts/foundation.mjs bootstrap",
+    "infra:init": "node infrastructure/scripts/foundation.mjs init",
+    "infra:plan": "node infrastructure/scripts/foundation.mjs plan",
+    "infra:apply": "node infrastructure/scripts/foundation.mjs apply",
+    "infra:verify": "node infrastructure/scripts/foundation.mjs verify",
+    "infra:fmt": "node infrastructure/scripts/foundation.mjs fmt",
+    "infra:validate": "node infrastructure/scripts/foundation.mjs validate",
+    "test": "node --test infrastructure/scripts/config.test.mjs"
+  }
+}
