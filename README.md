@@ -11,6 +11,7 @@ Implementation is incremental: manual VM lifecycle, authenticated browser-based 
 - [Project design](docs/design.md): goals, architectural direction, delivery phases, and open decisions.
 - [Agent guidance](AGENTS.md): high-level conventions for working in this repository.
 - [State foundation implementation](docs/state-foundation.md): Node.js bootstrap, GCS remote state, and OpenTofu commands.
+- [Phase 1 hosting plan](docs/hosting-plan.md): provisioning, Secret Manager delivery, runtime startup, and manual delegation.
 
 Independent implementations will have separate documentation under `docs/`.
 
@@ -50,7 +51,11 @@ The initial disk size assumes a relatively small Foundry installation and must b
 
 Use Docker Compose with the [Felddy Foundry VTT image](https://github.com/felddy/foundryvtt-docker). The container starts automatically when the VM boots. Pin the Foundry version and persist its data through a host bind mount (for example, `/opt/foundry/data:/data`). Worlds, modules, systems, assets and configuration remain independent of the container lifecycle.
 
+Select the latest stable Foundry 14 release at initial deployment, then keep it fixed. Set `FOUNDRY_IMAGE_TAG` to an exact Felddy image tag and `FOUNDRY_VERSION` to the exact application release in local `.env`. Hosting must use `ghcr.io/felddy/foundryvtt:${FOUNDRY_IMAGE_TAG}` and pass `FOUNDRY_VERSION` to the container. Floating tags such as `latest`, `release`, and `14` are disallowed. Restarts must reuse the configured versions without checking for or installing newer releases. Upgrades require an explicit environment change and deployment; see the [release policy](docs/design.md#foundry-release-policy).
+
 Use [Caddy](https://caddyserver.com/) for automatic TLS, HTTPS reverse proxying and WebSocket support. Persist its configuration and certificate storage. Expose HTTP/HTTPS through the firewall, not the Foundry application port.
+
+Deliver Foundry credentials through one Secret Manager JSON secret. OpenTofu manages the secret container and access grants; populate secret versions separately so payloads stay out of infrastructure state. At boot, Node.js retrieves an explicitly selected version through the VM's identity and mounts a restricted RAM-backed file read-only as Felddy's `/run/secrets/config.json`. Keep domain, region, and release pins in ordinary environment configuration. See the [credential delivery design](docs/design.md#configuration-and-credential-delivery).
 
 A future native installation can reuse the same data directory, replacing Docker with a compatible Node.js runtime, Foundry installation and systemd service.
 
@@ -98,7 +103,7 @@ A reserved static public IPv4 address is avoided because idle address charges un
 
 ### Phase 1 — Manual Server Lifecycle
 
-Provision the VM, persistent disk, firewall, service account, Cloud DNS zone, Docker Compose, Foundry and Caddy. Configure automatic DNS updates and application startup on boot.
+Provision the VM, persistent disk, firewall, service account, Cloud DNS zone, Secret Manager secret container, Docker Compose, Foundry and Caddy. Populate credentials separately, then configure runtime retrieval, automatic DNS updates and application startup on boot. Follow the [hosting implementation plan](docs/hosting-plan.md).
 
 Start and stop manually using the GCP console or CLI (zone and instance name are examples):
 
@@ -161,7 +166,7 @@ Foundry native authentication remains independent. Players without Google accoun
 |---|---|
 | Public landing | Read VM status (`compute.instances.get`) |
 | Protected startup | Read VM status and start VM (`compute.instances.start`) |
-| VM | Update relevant Cloud DNS records |
+| VM | Update relevant Cloud DNS records and access the selected Foundry credential secret |
 
 Use separate service accounts and least-privilege IAM grants.
 
@@ -229,7 +234,7 @@ Annual Cost = $9.60 + ($0.03851 × Annual Runtime Hours)
 
 For intermittent usage of 6–20 hours per month, baseline infrastructure costs are approximately $12–19 per year. Cloud Run and standard IAP are expected to introduce no material additional cost at this usage level, assuming free-tier eligibility and no additional paid domain-mapping infrastructure.
 
-Estimates exclude internet outbound transfer, backup storage and operations, remote state storage and operations, DNS queries, container registry storage and domain registration. Other applicable free-tier allowances are not included in the baseline estimate.
+Secret Manager is expected to fit within its billing-account-wide free allowance at this usage; retained secret versions and other projects can affect charges. See the [credential cost assumptions](docs/design.md#configuration-and-credential-delivery). Estimates exclude paid Secret Manager usage, internet outbound transfer, backup storage and operations, remote state storage and operations, DNS queries, container registry storage and domain registration. Other applicable free-tier allowances are not included in the baseline estimate.
 
 ## Infrastructure Management
 
@@ -243,6 +248,7 @@ Store OpenTofu state in GCS using the `gcs` backend, with state locking, bucket 
 |---|---|
 | OpenTofu | Selected tool for reproducible infrastructure provisioning |
 | GCS remote state | Keep deployment state in GCP with locking and recoverable object versions |
+| Secret Manager runtime delivery | Restrict credential access and keep secret payloads out of infrastructure state; target free-tier usage |
 | Compute Engine rather than Cloud Run for Foundry | Conventional persistent filesystem semantics and no Cloud Run request-duration limit on WebSockets |
 | On-demand VM | Low runtime cost for intermittent use |
 | e2-medium | Initial CPU and memory sizing |

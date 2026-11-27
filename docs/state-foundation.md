@@ -16,6 +16,8 @@ Copy [.env.example](../.env.example) to a repository-root `.env` file and config
 | `GCP_PROJECT_ID` | Existing target GCP project ID, rather than its display name or numeric project number |
 | `GCP_REGION` | Region for the state bucket and subsequent hosting resources; template value `us-east5` |
 | `BASE_DOMAIN` | Base DNS domain, such as `example.com`, used to derive `vtt.example.com` and `game.vtt.example.com` |
+| `FOUNDRY_IMAGE_TAG` | Exact three-part Felddy Foundry 14 image tag; floating tags are rejected |
+| `FOUNDRY_VERSION` | Exact two-part Foundry 14 application release supplied to the container |
 
 Scripts read `.env` directly using Node.js's dotenv parser. They do not execute its contents, load `.env.local`, or change the CLI's default project. Keep actual project and domain settings local.
 
@@ -62,7 +64,7 @@ npm run infra:apply
 npm run infra:verify
 ```
 
-Review the plan before applying. The foundation reads the existing project and saves sensitive outputs for its ID and derived hostnames; its OpenTofu configuration declares no cloud resources. The actual cloud changes in this implementation are the bootstrap bucket settings and enabling the Storage API if required.
+Review the plan before applying. The foundation reads the existing project, saves sensitive outputs for its ID and derived hostnames, and records the pinned container image and Foundry release as outputs for later hosting provisioning. Its OpenTofu configuration declares no cloud resources. The actual cloud changes in this implementation are the bootstrap bucket settings and enabling the Storage API if required.
 
 Apply uses the saved plan in ignored `infrastructure/.local/foundation.tfplan` and requires a plan context matching the current environment. Verify checks the remote state outputs and the GCS state object's existence without writing a local copy of deployment state. Re-run plan after configuration changes. Do not commit or share generated plans, backend metadata, or pulled state.
 
@@ -74,7 +76,7 @@ Apply uses the saved plan in ignored `infrastructure/.local/foundation.tfplan` a
 
 Manual action is required for Google sign-in when no usable CLI credentials exist, and for billing or IAM changes when the deployment identity lacks access. The scripts handle bucket creation and backend initialization once these preconditions are met.
 
-Hosting resources, Foundry credentials, and runtime setup are handled by a subsequent implementation. After that implementation provisions a Cloud DNS zone and outputs its assigned nameservers, manually add NS delegation records at the parent DNS provider. Delegation is unnecessary for the state foundation.
+Follow the [hosting implementation plan](hosting-plan.md) for hosting resources, Secret Manager credential delivery, and runtime setup. Populate the credential secret outside OpenTofu and keep its payload out of foundation variables and state. After hosting provisions a Cloud DNS zone and outputs its assigned nameservers, manually add NS delegation records at the parent DNS provider. Delegation is unnecessary for the state foundation.
 
 ## References
 

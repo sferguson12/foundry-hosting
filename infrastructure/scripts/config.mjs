@@ -6,6 +6,8 @@ export function parseConfiguration(text) {
   const projectId = values.GCP_PROJECT_ID;
   const baseDomain = values.BASE_DOMAIN;
   const region = values.GCP_REGION;
+  const foundryImageTag = values.FOUNDRY_IMAGE_TAG;
+  const foundryVersion = values.FOUNDRY_VERSION;
   if (!projectId || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId)) {
     throw new Error('Set GCP_PROJECT_ID to a valid GCP project ID in .env.');
   }
@@ -16,7 +18,13 @@ export function parseConfiguration(text) {
   if (!region || !/^[a-z]+-[a-z]+[0-9]+$/.test(region)) {
     throw new Error('Set GCP_REGION to a GCP region such as us-east5 in .env.');
   }
-  return { projectId, baseDomain: baseDomain.toLowerCase(), region };
+  if (!foundryImageTag || !/^14\.\d+\.\d+$/.test(foundryImageTag)) {
+    throw new Error('Set FOUNDRY_IMAGE_TAG to an exact Felddy 14 image tag, such as 14.370.1.');
+  }
+  if (!foundryVersion || !/^14\.\d+$/.test(foundryVersion)) {
+    throw new Error('Set FOUNDRY_VERSION to an exact Foundry 14 release, such as 14.371.');
+  }
+  return { projectId, baseDomain: baseDomain.toLowerCase(), region, foundryImageTag, foundryVersion };
 }
 
 export function loadConfiguration(root) {
@@ -24,7 +32,7 @@ export function loadConfiguration(root) {
   try {
     text = readFileSync(new URL('.env', root), 'utf8');
   } catch {
-    throw new Error('Create .env from .env.example and fill in GCP_PROJECT_ID, GCP_REGION, and BASE_DOMAIN.');
+    throw new Error('Create .env from .env.example and fill in the required project, region, domain, and Foundry settings.');
   }
   return parseConfiguration(text);
 }

@@ -31,7 +31,7 @@ Each independent implementation must have separate documentation describing its 
 
 ### Infrastructure Management
 
-Use **OpenTofu** as the selected infrastructure-as-code tool. Provision Compute Engine, disks, firewall rules, DNS, service accounts, IAM, Cloud Run, IAP, and backup storage within the existing GCP project as each delivery phase requires. Keep provisioning configuration in `infrastructure/` and document implementation-specific setup and operations separately.
+Use **OpenTofu** as the selected infrastructure-as-code tool. Provision Compute Engine, disks, firewall rules, DNS, service accounts, IAM, Secret Manager secret containers, Cloud Run, IAP, and backup storage within the existing GCP project as each delivery phase requires. Keep provisioning configuration in `infrastructure/` and document implementation-specific setup and operations separately. Secret payloads are populated separately from OpenTofu.
 
 Store OpenTofu state remotely in a Google Cloud Storage bucket in the target project, using the `gcs` backend with state locking and bucket object versioning for recovery. Bootstrap the bucket using the GCP console or `gcloud` before initializing the backend, then configure the backend before the first OpenTofu deployment. This avoids a bootstrap deployment using local state. Keep bucket access restricted to authorized deployment identities. The [GCS backend documentation](https://opentofu.org/docs/language/settings/backends/gcs/) describes the pre-existing bucket requirement, locking, and versioning recommendation.
 
@@ -56,6 +56,26 @@ Pin the Foundry version and persist its data through a host bind mount, such as 
 Compute Engine provides the conventional persistent filesystem and long-lived connections expected by this design. Docker simplifies runtime dependencies; a future native installation may reuse the same data directory with a compatible Node.js runtime and systemd service.
 
 Validate initial sizing against actual usage. The README identifies `e2-custom-2-4096`, disk expansion, and migration to `pd-balanced` as potential upgrades if performance or capacity requires them.
+
+### Foundry Release Policy
+
+Target the latest stable Foundry 14 application release when selecting the initial deployment version, then pin it until an explicit upgrade. Configure `FOUNDRY_IMAGE_TAG` as a full three-part Felddy image tag and `FOUNDRY_VERSION` as a two-part Foundry application release in local `.env`. Hosting must use `ghcr.io/felddy/foundryvtt:${FOUNDRY_IMAGE_TAG}` and pass the application pin as the container's `FOUNDRY_VERSION` environment variable.
+
+Felddy image releases and Foundry application releases have separate release schedules. The image supports an application version override; validate the selected combination before deployment when the application is newer than the image's default. Consult the [Foundry release list](https://foundryvtt.com/releases/) and [Felddy releases](https://github.com/felddy/foundryvtt-docker/releases) when selecting pins. An exact image tag identifies a release; an image digest can additionally make the container artifact immutable.
+
+VM and container restarts must reuse the configured release. Startup must not resolve a latest release, pull a floating tag, enable Foundry's in-application updater, or run an automatic container updater. Keep generated Compose configuration and persistent data on the VM's persistent disk. Before upgrading, take a consistent backup and check system and module compatibility, explicitly change the relevant pins, review the deployment plan, and recreate the container. After a data migration, reverting an image alone is insufficient; use a compatible backup when recovery requires it.
+
+### Configuration and Credential Delivery
+
+Use **Google Secret Manager** for runtime credentials. Bundle the four values consumed by Foundry into one JSON secret with keys `foundry_username`, `foundry_password`, `foundry_license_key`, and `foundry_admin_key`, matching [Felddy's secret-file format](https://github.com/felddy/foundryvtt-docker#secrets). Keep ordinary settings, including domain, region, image tag, application version, and secret references, in non-secret deployment configuration.
+
+OpenTofu provisions the Secret Manager API, secret container, and secret-level IAM grant. Grant the VM's dedicated service account `roles/secretmanager.secretAccessor` on that secret only, and configure the VM with the `cloud-platform` OAuth scope. Retrieve credentials through the VM's attached identity; do not create a service-account key file. See [Secret Manager authentication](https://docs.cloud.google.com/secret-manager/docs/accessing-the-api).
+
+Populate secret versions separately through the console or a Node.js upload command. Secret payloads must not pass through OpenTofu variables, resources, data sources, outputs, plans, or state, or be embedded in VM metadata, startup-script contents, committed Compose files, command arguments, or logs. A secret identifier and explicit numeric version may be supplied as non-secret configuration. Pin the version instead of resolving `latest`; rotation requires explicitly selecting and deploying a new version.
+
+At VM boot, a Node.js startup step retrieves the selected version before Foundry starts, validates the required fields, and writes a permission-restricted JSON file into RAM-backed storage under `/run`. Set ownership so the Foundry container can read it, and mount it read-only as `/run/secrets/config.json`. Ensure the startup ordering also handles an empty `/run` after reboot and subsequent container restarts. If retrieval or validation fails, leave Foundry stopped and report an error without logging the payload. In particular, do not start with an empty admin key. Felddy-generated application configuration can still persist under `/data`; protect the data disk and its backups accordingly.
+
+Secret Manager is expected to add no charge within its shared free allowance of six active versions and 10,000 access operations per billing account per month. With that allowance exhausted, one active version in one billable location is approximately $0.06/month plus access charges. Disabled versions remain billable; account for retained versions when rotating credentials. These are planning assumptions to verify against [Secret Manager pricing](https://cloud.google.com/secret-manager/pricing).
 
 ### DNS and Player Access
 
@@ -91,7 +111,7 @@ Use separate service accounts with least-privilege grants:
 |---|---|
 | Public landing service | Read VM status (`compute.instances.get`) |
 | Protected startup service | Read status and start the VM (`compute.instances.start`) |
-| VM | Update the relevant Cloud DNS records |
+| VM | Update the relevant Cloud DNS records and access the selected Foundry credential secret |
 
 ### Idle Shutdown
 
@@ -111,11 +131,13 @@ Validate worlds, modules, assets, premium content, and native user authenticatio
 
 | Phase | Intended outcome | Validation focus |
 |---|---|---|
-| 1: Manual lifecycle | Provision hosting, DNS updates, persistent runtime, and HTTPS; start and stop through the console or CLI | Foundry readiness after boot, data persistence, DNS changes, TLS, sizing, and working game sessions |
+| 1: Manual lifecycle | Provision hosting, Secret Manager credential delivery, DNS updates, persistent runtime, and HTTPS; start and stop through the console or CLI | Secret retrieval and failure handling, Foundry readiness after boot, data persistence, DNS changes, TLS, sizing, and working game sessions |
 | 2: On-demand startup | Add a public entry page and IAP-protected startup with polling | Authorization boundaries, concurrent startup requests, readiness redirects, custom domains, and startup duration |
 | 3: Automatic shutdown | Add a local idle monitor and graceful shutdown | Reliable activity detection, protection of active work, shutdown ordering, and configured backups |
 
 Validate basic hosting before introducing later automation. Record implementation details and verification evidence in the corresponding implementation documents.
+
+Follow the [Phase 1 hosting implementation plan](hosting-plan.md) for provisioning order, secret population, startup integration, and deployment validation.
 
 ## Cost Objective
 

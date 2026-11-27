@@ -10,6 +10,16 @@ output "entry_hostname" {
   sensitive   = true
 }
 
+output "foundry_image" {
+  description = "Pinned container image for subsequent hosting provisioning."
+  value       = local.foundry_image
+}
+
+output "foundry_version" {
+  description = "Pinned application release for subsequent hosting provisioning."
+  value       = var.foundry_version
+}
+
 output "game_hostname" {
   description = "Direct Foundry hostname for subsequent hosting provisioning."
   value       = local.game_hostname

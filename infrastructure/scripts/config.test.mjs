@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseConfiguration, verifyProject, verifyBucket } from './config.mjs';
 
-const text = 'GCP_PROJECT_ID=example-project\nBASE_DOMAIN=example.com\nGCP_REGION=us-east5\n';
+const text = 'GCP_PROJECT_ID=example-project\nBASE_DOMAIN=example.com\nGCP_REGION=us-east5\nFOUNDRY_IMAGE_TAG=14.370.1\nFOUNDRY_VERSION=14.371\n';
 const config = parseConfiguration(text);
 
 test('reads literal dotenv values without executing content', () => {
@@ -24,6 +24,18 @@ test('rejects the wrong project or an inactive project', () => {
   verifyProject(project, config);
   assert.throws(() => verifyProject({ ...project, projectId: 'other-project' }, config));
   assert.throws(() => verifyProject({ ...project, lifecycleState: 'DELETE_REQUESTED' }, config));
+});
+
+test('requires exact Foundry 14 image and application pins', () => {
+  for (const tag of ['latest', 'release', '14', '14.370', '15.1.0', '']) {
+    assert.throws(() => parseConfiguration(text.replace('FOUNDRY_IMAGE_TAG=14.370.1', `FOUNDRY_IMAGE_TAG=${tag}`)));
+  }
+  for (const version of ['latest', '14', '14.371.0', '15.1', '']) {
+    assert.throws(() => parseConfiguration(text.replace('FOUNDRY_VERSION=14.371', `FOUNDRY_VERSION=${version}`)));
+  }
+  const updated = parseConfiguration(text.replace('14.370.1', '14.371.0'));
+  assert.equal(updated.foundryVersion, '14.371');
+  assert.equal(updated.foundryImageTag, '14.371.0');
 });
 
 test('refuses a bucket in another project or region or without protection', () => {

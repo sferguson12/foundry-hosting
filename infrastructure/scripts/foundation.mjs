@@ -133,6 +133,8 @@ async function main() {
     TF_VAR_project_id: config.projectId,
     TF_VAR_base_domain: config.baseDomain,
     TF_VAR_region: config.region,
+    TF_VAR_foundry_image_tag: config.foundryImageTag,
+    TF_VAR_foundry_version: config.foundryVersion,
     TF_IN_AUTOMATION: 'true',
     TF_LOG: 'OFF',
   };
@@ -155,7 +157,9 @@ async function main() {
     const state = JSON.parse(tofu(['state', 'pull'], false).stdout);
     if (state.outputs?.project_id?.value !== config.projectId ||
         state.outputs?.entry_hostname?.value !== `vtt.${config.baseDomain}` ||
-        state.outputs?.game_hostname?.value !== `game.vtt.${config.baseDomain}`) {
+        state.outputs?.game_hostname?.value !== `game.vtt.${config.baseDomain}` ||
+        state.outputs?.foundry_image?.value !== `ghcr.io/felddy/foundryvtt:${config.foundryImageTag}` ||
+        state.outputs?.foundry_version?.value !== config.foundryVersion) {
       throw new Error('Remote state outputs differ from the current configuration.');
     }
     cloudJson(['storage', 'objects', 'describe', `${bucketUrl}/foundry/hosting/default.tfstate`, projectFlag]);

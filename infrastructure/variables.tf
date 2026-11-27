@@ -18,6 +18,26 @@ variable "region" {
   }
 }
 
+variable "foundry_image_tag" {
+  description = "Exact Felddy Foundry 14 container image tag; upgrade only by explicit configuration change."
+  type        = string
+
+  validation {
+    condition     = can(regex("^14\\.[0-9]+\\.[0-9]+$", var.foundry_image_tag))
+    error_message = "Supply an exact Foundry 14 image tag, such as 14.370.1; floating tags are not allowed."
+  }
+}
+
+variable "foundry_version" {
+  description = "Exact Foundry 14 application release passed to the container as FOUNDRY_VERSION."
+  type        = string
+
+  validation {
+    condition     = can(regex("^14\\.[0-9]+$", var.foundry_version))
+    error_message = "Supply an exact Foundry 14 release, such as 14.371."
+  }
+}
+
 variable "base_domain" {
   description = "Base domain managed at the existing DNS provider."
   type        = string
