@@ -15,7 +15,11 @@ Independent implementations will have separate documentation under `docs/`.
 
 ## Deployment Preconditions
 
-Deploy into the dedicated **Foundry** GCP project already created in the owner's account. Supply its numeric project number locally as `GCP_PROJECT_NUMBER` in a repository-root `.env` file copied from [.env.example](.env.example). The local file is excluded from version control; do not include the actual project number in documentation or committed files.
+A dedicated GCP project must exist before deployment; project creation is outside the provisioning scope. Provisioning assumes a fresh deployment. Supply the target project's numeric project number locally as `GCP_PROJECT_NUMBER` in a repository-root `.env` file copied from [.env.example](.env.example). Keep the local file excluded from version control and omit the actual project number from documentation and committed files.
+
+Set `BASE_DOMAIN` in the same local `.env` file to the base domain managed at the existing DNS provider, without a scheme, path, or trailing dot. The domain administrator must be able to add NS delegation records for its `vtt` subdomain.
+
+Bootstrap a GCS state bucket before the first OpenTofu deployment and configure remote state as described under [Infrastructure Management](#infrastructure-management).
 
 See [deployment preconditions](docs/design.md#deployment-preconditions) for the implementation requirements.
 
@@ -49,6 +53,10 @@ A future native installation can reuse the same data directory, replacing Docker
 ## DNS and Networking
 
 Delegate a single subdomain, `vtt.example.com`, from the existing DNS provider to a Cloud DNS public managed zone. The parent domain remains with its existing provider. Delegation is a one-time NS record configuration.
+
+All `example.com` names in this document are placeholders. Implementations must derive the delegated zone and permanent entry hostname as `vtt.${BASE_DOMAIN}`, and the direct game hostname as `game.vtt.${BASE_DOMAIN}`, from the local environment setting. Keep deployment-specific domain values in `.env`.
+
+Provision the managed zone and hosting infrastructure before delegation. Output the assigned Cloud DNS nameservers so the deployment operator can manually configure the subdomain's NS records at the parent DNS provider afterward. Public DNS and HTTPS validation follow delegation and propagation; activate public certificate issuance at that stage.
 
 | Hostname | Purpose |
 |---|---|
@@ -221,11 +229,14 @@ Estimates exclude internet outbound transfer, backup storage and operations, DNS
 
 Use **OpenTofu** for reproducible infrastructure as code, provisioning Compute Engine, disks, firewall rules, DNS, service accounts, IAM, Cloud Run, IAP and backup storage within the existing GCP project. OpenTofu is the selected provisioning tool. VM initialization may use cloud-init or startup scripts; that choice remains undecided.
 
+Store OpenTofu state in GCS using the `gcs` backend, with state locking, bucket object versioning, and restricted access. Create the backend bucket first through the GCP console or `gcloud`, then initialize OpenTofu against that remote backend before provisioning resources. See the [remote state design](docs/design.md#infrastructure-management) for details.
+
 ## Architectural Decisions
 
 | Decision | Rationale |
 |---|---|
 | OpenTofu | Selected tool for reproducible infrastructure provisioning |
+| GCS remote state | Keep deployment state in GCP with locking and recoverable object versions |
 | Compute Engine rather than Cloud Run for Foundry | Conventional persistent filesystem semantics and no Cloud Run request-duration limit on WebSockets |
 | On-demand VM | Low runtime cost for intermittent use |
 | e2-medium | Initial CPU and memory sizing |

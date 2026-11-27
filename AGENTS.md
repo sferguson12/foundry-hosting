@@ -14,6 +14,7 @@
 - Use `infrastructure/` for provisioning and VM configuration, `src/` for application and service code, and `docs/` for design and implementation documentation.
 - Keep implementation-specific setup, commands, dependencies, deployment instructions, and verification results with the corresponding implementation documentation.
 - Update affected documentation when behavior or architectural decisions change.
+- Write shared documentation as reusable preconditions, assumptions, and instructions. Keep account-specific deployment status and personal setup history out of repository files.
 
 ## Data and Access
 

@@ -1,6 +1,6 @@
 # Foundry VTT Hosting Design
 
-Status: Initial design, derived from [README.md](../README.md). This document records project goals and architectural direction; it does not establish that any implementation has been deployed or validated.
+This document records project goals, architectural direction, preconditions, and assumptions, derived from [README.md](../README.md).
 
 ## Project Goals
 
@@ -20,15 +20,19 @@ Each independent implementation must have separate documentation describing its 
 
 ## Deployment Preconditions
 
-- Deploy into the dedicated **Foundry** GCP project already created by the owner in their account. Creation of this project is a precondition to deployment; implementations provision resources within the existing project.
+- A dedicated GCP project must exist before deployment. Project creation is outside the provisioning scope; implementations provision resources within the supplied target project.
+- Provisioning assumes a fresh deployment. Adoption of pre-existing infrastructure requires separate implementation planning.
 - Supply the numeric GCP project number as `GCP_PROJECT_NUMBER` in a repository-root `.env` file. Copy [.env.example](../.env.example) to `.env` and fill in the value locally. The actual project number must not appear in documentation, committed configuration, or examples.
 - Keep `.env` local and excluded from version control. Each implementation must document how it loads this environment file and explicitly targets the supplied project before provisioning or changing resources.
+- Supply `BASE_DOMAIN` in the same local `.env` file as the base domain managed at the existing DNS provider, without a scheme, path, or trailing dot. The domain administrator must be able to add NS delegation records for its `vtt` subdomain. Keep the deployment-specific value local and use example domains in shared documentation.
 
 ## Architectural Direction
 
 ### Infrastructure Management
 
 Use **OpenTofu** as the selected infrastructure-as-code tool. Provision Compute Engine, disks, firewall rules, DNS, service accounts, IAM, Cloud Run, IAP, and backup storage within the existing GCP project as each delivery phase requires. Keep provisioning configuration in `infrastructure/` and document implementation-specific setup and operations separately.
+
+Store OpenTofu state remotely in a Google Cloud Storage bucket in the target project, using the `gcs` backend with state locking and bucket object versioning for recovery. Bootstrap the bucket using the GCP console or `gcloud` before initializing the backend, then configure the backend before the first OpenTofu deployment. This avoids a bootstrap deployment using local state. Keep bucket access restricted to authorized deployment identities. The [GCS backend documentation](https://opentofu.org/docs/language/settings/backends/gcs/) describes the pre-existing bucket requirement, locking, and versioning recommendation.
 
 VM initialization tooling remains undecided; cloud-init and startup scripts are candidates.
 
@@ -53,7 +57,9 @@ Validate initial sizing against actual usage. The README identifies `e2-custom-2
 
 ### DNS and Player Access
 
-Delegate one subdomain from the existing DNS provider to a Cloud DNS public managed zone. Keep the parent domain with its existing provider. Example names are placeholders:
+Delegate `vtt.${BASE_DOMAIN}` from the existing DNS provider to a Cloud DNS public managed zone. Keep the base domain with its existing provider. Derive the permanent entry hostname as `vtt.${BASE_DOMAIN}` and the direct game hostname as `game.vtt.${BASE_DOMAIN}`. All `example.com` names below are placeholders for the configured base domain.
+
+Provision the managed zone and hosting infrastructure first, and output the zone's assigned nameservers. The deployment operator then manually adds the subdomain's NS delegation records at the existing parent DNS provider. Delegation is a post-provisioning step; successful public DNS resolution and HTTPS validation are required to complete deployment acceptance. Configure or activate Caddy's public certificate issuance after delegation has propagated. See [Cloud DNS delegation](https://docs.cloud.google.com/dns/docs/dns-overview) and [Caddy HTTPS requirements](https://caddyserver.com/docs/automatic-https#overview).
 
 | Hostname | Purpose |
 |---|---|
