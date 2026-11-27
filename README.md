@@ -1,0 +1,265 @@
+# Foundry VTT — Self-Hosted GCP Infrastructure
+
+## Overview
+
+Host Foundry Virtual Tabletop on Google Cloud Platform (GCP), running the server only when needed to minimize costs while preserving persistent game data, secure access, and standard Foundry compatibility.
+
+Implementation is incremental: manual VM lifecycle, authenticated browser-based startup, and automatic idle shutdown.
+
+## Project Documentation
+
+- [Project design](docs/design.md): goals, architectural direction, delivery phases, and open decisions.
+- [Agent guidance](AGENTS.md): high-level conventions for working in this repository.
+
+Independent implementations will have separate documentation under `docs/`.
+
+## Deployment Preconditions
+
+Deploy into the dedicated **Foundry** GCP project already created in the owner's account. Supply its numeric project number locally as `GCP_PROJECT_NUMBER` in a repository-root `.env` file copied from [.env.example](.env.example). The local file is excluded from version control; do not include the actual project number in documentation or committed files.
+
+See [deployment preconditions](docs/design.md#deployment-preconditions) for the implementation requirements.
+
+## Infrastructure
+
+| Property | Configuration |
+|---|---|
+| Region | `us-east5` |
+| Machine type | `e2-medium` |
+| CPU | 2 shared vCPUs (1 sustained vCPU equivalent) |
+| Memory | 4 GiB |
+| OS | Debian 13 |
+| Boot disk | 15 GiB standard Persistent Disk (`pd-standard`) |
+| Public IP | Ephemeral IPv4 |
+| Operating model | On demand |
+
+The VM remains stopped when not in use. Compute and ephemeral public IP charges apply while running; persistent storage remains billable while stopped.
+
+If CPU performance is insufficient, change to `e2-custom-2-4096` for two full vCPUs and 4 GiB RAM. Disk capacity can be expanded in place, with filesystem expansion if required. If HDD performance is insufficient, replace the boot disk with a balanced SSD (`pd-balanced`) using a snapshot and disk replacement procedure.
+
+The initial disk size assumes a relatively small Foundry installation and must be validated against actual storage consumption.
+
+## Application Runtime
+
+Use Docker Compose with the [Felddy Foundry VTT image](https://github.com/felddy/foundryvtt-docker). The container starts automatically when the VM boots. Pin the Foundry version and persist its data through a host bind mount (for example, `/opt/foundry/data:/data`). Worlds, modules, systems, assets and configuration remain independent of the container lifecycle.
+
+Use [Caddy](https://caddyserver.com/) for automatic TLS, HTTPS reverse proxying and WebSocket support. Persist its configuration and certificate storage. Expose HTTP/HTTPS through the firewall, not the Foundry application port.
+
+A future native installation can reuse the same data directory, replacing Docker with a compatible Node.js runtime, Foundry installation and systemd service.
+
+## DNS and Networking
+
+Delegate a single subdomain, `vtt.example.com`, from the existing DNS provider to a Cloud DNS public managed zone. The parent domain remains with its existing provider. Delegation is a one-time NS record configuration.
+
+| Hostname | Purpose |
+|---|---|
+| `vtt.example.com` | Permanent player entry URL |
+| `game.vtt.example.com` | Direct Foundry endpoint |
+
+### Phase 1 DNS
+
+```mermaid
+flowchart TD
+    Parent[Existing DNS provider: example.com] -->|NS delegation| Zone[Cloud DNS: vtt.example.com]
+    Zone --> A1["A: vtt.example.com"]
+    Zone --> A2["A: game.vtt.example.com"]
+    A1 --> IP[Ephemeral public IPv4]
+    A2 --> IP
+    IP --> Caddy[Caddy HTTPS reverse proxy]
+    Caddy --> Foundry[Foundry Docker container]
+    Foundry --> Disk[(Persistent Disk)]
+    VM[VM startup script] -->|Update both A records| Zone
+```
+
+The delegated zone contains its automatically managed NS and SOA records, plus two A records pointing to the VM. A conventional CNAME cannot be used at the zone apex because NS and SOA records already exist there.
+
+On boot, a startup script retrieves the ephemeral public IP from the GCP metadata server and updates both A records with a 30-second TTL. A dedicated VM service account receives the required Cloud DNS permissions. Caddy supports both hostnames initially.
+
+### Phase 2 DNS
+
+The same delegation remains in place. The permanent entry hostname resolves to the public Cloud Run landing service, while the game hostname continues resolving to the VM. The VM startup script then updates only the game hostname. The exact Cloud Run custom domain mapping configuration remains to be validated.
+
+A reserved static public IPv4 address is avoided because idle address charges undermine the economics of on-demand hosting.
+
+## Implementation Phases
+
+### Phase 1 — Manual Server Lifecycle
+
+Provision the VM, persistent disk, firewall, service account, Cloud DNS zone, Docker Compose, Foundry and Caddy. Configure automatic DNS updates and application startup on boot.
+
+Start and stop manually using the GCP console or CLI (zone and instance name are examples):
+
+```bash
+gcloud compute instances start foundry --zone=us-east5-a
+gcloud compute instances stop foundry --zone=us-east5-a
+```
+
+Players can access the game only while the VM is running and Foundry is ready.
+
+### Phase 2 — On-Demand Startup
+
+Deploy two lightweight Cloud Run services with request-based billing and zero minimum instances.
+
+```mermaid
+flowchart TD
+    Player[GM or player] --> Landing[Public Cloud Run landing service]
+    Landing --> Ready{Foundry ready?}
+    Ready -->|Yes| Game[Foundry VTT]
+    Ready -->|No| Offline[Offline page with Start Server button]
+    Offline --> IAP[Google Identity-Aware Proxy]
+    IAP --> Startup[Protected Cloud Run startup service]
+    Startup --> API[Compute Engine API]
+    API --> VM[Compute Engine VM]
+    VM --> DNS[Cloud DNS update]
+    VM --> Game
+    Startup --> Wait[Browser polls for readiness]
+    Wait --> Game
+    Game --> Disk[(Persistent Disk)]
+```
+
+#### Public Landing Service
+
+Accessible at `vtt.example.com` without authentication. Check VM status and Foundry readiness. Redirect immediately to the game hostname when ready; otherwise display an offline or starting page with a link to the protected startup service. The public service cannot start the VM.
+
+#### Protected Startup Service
+
+Protect the startup service with Google Identity-Aware Proxy (IAP). Its default `run.app` URL can be used without an additional custom domain.
+
+Authenticate the user through IAP, check VM status, start the VM if stopped, and display startup progress. Use browser-based polling rather than maintaining a long-running Cloud Run request. Redirect to Foundry when HTTPS and application readiness checks succeed. Startup must be idempotent and handle concurrent requests safely.
+
+Estimated cold startup is 30–90 seconds, including VM boot, Docker startup, Foundry initialization and DNS propagation. This estimate is unmeasured.
+
+#### Authentication and Authorization
+
+Initially authorize only the administrator's Google account. Additional players with Google accounts can be granted IAP access through IAM without application changes. External Google account access requires appropriate OAuth client configuration.
+
+| Capability | Unauthenticated visitor | Authorized Google account |
+|---|---|---|
+| Access landing page | Yes | Yes |
+| Check availability | Yes | Yes |
+| Reach running Foundry instance | Yes | Yes |
+| Start stopped VM | No | Yes |
+
+Foundry native authentication remains independent. Players without Google accounts can access a running game but cannot initiate startup. Players do not need direct Compute Engine permissions.
+
+#### Service Accounts
+
+| Service | Required access |
+|---|---|
+| Public landing | Read VM status (`compute.instances.get`) |
+| Protected startup | Read VM status and start VM (`compute.instances.start`) |
+| VM | Update relevant Cloud DNS records |
+
+Use separate service accounts and least-privilege IAM grants.
+
+### Phase 3 — Automatic Shutdown
+
+Introduce a lightweight local idle-monitoring service. Detect active Foundry connections and relevant administrative activity, then gracefully stop Foundry and shut down the VM after a configurable idle period. A 30-minute threshold is proposed, not finalized. Perform configured backup operations before shutdown if applicable.
+
+```mermaid
+flowchart TD
+    Monitor[Local idle monitor] --> Active{Active connections or activity?}
+    Active -->|Yes| Monitor
+    Active -->|No| Idle{Idle threshold reached?}
+    Idle -->|No| Monitor
+    Idle -->|Yes| Stop[Gracefully stop Foundry]
+    Stop --> Backup[Configured backup operations]
+    Backup --> Shutdown[Shut down VM]
+```
+
+The activity detection mechanism remains to be determined. Shutdown must not interrupt active sessions or administrative work.
+
+## Backup and Recovery
+
+Persistent Disk preserves data across VM shutdowns and container replacement, but is not a backup. Store independent backups, potentially in Cloud Storage. Ensure database consistency before copying Foundry data. Backup schedule, retention and recovery procedures remain to be defined.
+
+## Migration from The Forge
+
+- Export worlds and restore them into the self-hosted Foundry data directory.
+- Reinstall game systems and public modules, matching existing versions where possible.
+- Export and restore custom compendium modules.
+- Use the [Forge Foundry module](https://foundryvtt.com/packages/forge-vtt/) Asset Sync feature to download assets and rewrite Forge CDN references in worlds and compendiums to local assets.
+- Preserve world-scoped settings through world exports. Browser-local client settings may require reconfiguration.
+- Restore premium Foundry account content and download Forge Bazaar purchases where supported by the package.
+- Validate worlds, modules, assets, commercial content and native user authentication before cancelling existing hosting.
+
+## Estimated Operating Costs
+
+Illustrative `us-east5` on-demand rates in USD, based on November 2026 planning assumptions. Verify actual rates before deployment.
+
+| Fixed resource | Monthly | Annual |
+|---|---:|---:|
+| 15 GiB standard Persistent Disk | $0.60 | $7.20 |
+| Cloud DNS managed zone | $0.20 | $2.40 |
+| **Total** | **$0.80** | **$9.60** |
+
+| Runtime resource | Hourly |
+|---|---:|
+| e2-medium | $0.03351 |
+| Ephemeral public IPv4 | $0.00500 |
+| **Total** | **$0.03851** |
+
+```text
+Annual Cost = $9.60 + ($0.03851 × Annual Runtime Hours)
+```
+
+| Monthly runtime | Annual cost | Savings vs. hypothetical $100/year hosting |
+|---:|---:|---:|
+| 0 hours | $9.60 | 90.4% |
+| 5 hours | $11.91 | 88.1% |
+| 6 hours | $12.37 | 87.6% |
+| 10 hours | $14.22 | 85.8% |
+| 20 hours | $18.84 | 81.2% |
+| 40 hours | $28.08 | 71.9% |
+| 80 hours | $46.57 | 53.4% |
+| 180 hours | $92.78 | 7.2% |
+
+For intermittent usage of 6–20 hours per month, baseline infrastructure costs are approximately $12–19 per year. Cloud Run and standard IAP are expected to introduce no material additional cost at this usage level, assuming free-tier eligibility and no additional paid domain-mapping infrastructure.
+
+Estimates exclude internet outbound transfer, backup storage and operations, DNS queries, container registry storage and domain registration. Other applicable free-tier allowances are not included in the baseline estimate.
+
+## Infrastructure Management
+
+Use reproducible infrastructure as code. Terraform or OpenTofu are candidates for provisioning Compute Engine, disks, firewall rules, DNS, service accounts, IAM, Cloud Run, IAP and backup storage. VM initialization may use cloud-init or startup scripts. Final tooling remains undecided.
+
+## Architectural Decisions
+
+| Decision | Rationale |
+|---|---|
+| Compute Engine rather than Cloud Run for Foundry | Conventional persistent filesystem semantics and no Cloud Run request-duration limit on WebSockets |
+| On-demand VM | Low runtime cost for intermittent use |
+| e2-medium | Initial CPU and memory sizing |
+| Standard HDD, 15 GiB | Low fixed cost; expand or upgrade as needed |
+| Docker and Felddy image | Simplified runtime dependency management |
+| Ephemeral IP | Avoid idle static IP charges |
+| Delegated Cloud DNS zone | Automated DNS updates without migrating the parent domain |
+| Caddy | Automatic HTTPS and WebSocket proxying |
+| Separate Cloud Run services | Isolate public status checks from privileged startup |
+| IAP | Avoid custom authentication code |
+| Incremental implementation | Validate basic hosting before introducing automation |
+
+## Outstanding Validation
+
+- Actual cold-start duration, CPU performance, HDD performance and disk consumption.
+- DNS propagation and HTTPS readiness following IP changes.
+- Cloud Run custom domain mapping and associated costs.
+- IAP configuration for external Google accounts.
+- Reliable idle detection and graceful shutdown.
+- Backup consistency, retention and recovery.
+- Migration of module-specific configuration and premium content.
+
+## References
+
+- [Foundry requirements](https://foundryvtt.com/article/requirements/)
+- [Foundry installation](https://foundryvtt.com/article/installation/)
+- [Felddy Docker image](https://github.com/felddy/foundryvtt-docker)
+- [Caddy](https://caddyserver.com/)
+- [Compute Engine pricing](https://cloud.google.com/products/compute/pricing/general-purpose)
+- [E2 machine types](https://docs.cloud.google.com/compute/docs/general-purpose-machines#e2_machine_types)
+- [Persistent Disk resizing](https://docs.cloud.google.com/compute/docs/disks/resize-persistent-disk)
+- [Persistent Disk performance](https://docs.cloud.google.com/compute/docs/disks/performance)
+- [Network pricing](https://cloud.google.com/vpc/network-pricing)
+- [Cloud DNS pricing](https://cloud.google.com/dns/pricing)
+- [Cloud Run pricing](https://cloud.google.com/run/pricing)
+- [Cloud Run IAP](https://docs.cloud.google.com/run/docs/securing/identity-aware-proxy-cloud-run)
+- [Forge migration](https://forums.forge-vtt.com/t/how-to-move-your-forge-content-to-a-separate-installation/15510)
+- [Forge module](https://foundryvtt.com/packages/forge-vtt/)

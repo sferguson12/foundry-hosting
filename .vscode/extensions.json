@@ -1,0 +1,9 @@
+{
+  "recommendations": [
+    "openai.chatgpt",
+    "docker.docker",
+    "GoogleCloudTools.cloudcode",
+    "hashicorp.terraform",
+    "redhat.vscode-yaml"
+  ]
+}
