@@ -236,7 +236,6 @@ resource "google_compute_instance" "foundry" {
         secretVersion               = var.foundry_secret_version
         idleWebhookSecretId         = google_secret_manager_secret.idle_discord_webhook.secret_id
         idleWebhookSecretVersion    = var.idle_discord_webhook_secret_version
-        idleTimeoutMinutes          = var.idle_timeout_minutes
         monitorDiskThresholdPercent = var.monitor_disk_threshold_percent
         monitorCpuThresholdPercent  = var.monitor_cpu_threshold_percent
         monitorNetworkThresholdMbps = var.monitor_network_threshold_mbps

@@ -8,7 +8,7 @@ This document records project goals, architectural direction, preconditions, and
 - Minimize costs for intermittent play by running the game VM only when needed.
 - Preserve worlds, systems, modules, assets, and configuration across VM shutdowns and container replacement.
 - Provide stable player URLs and secure HTTPS access despite changes to the VM's public IP.
-- Keep VM startup and shutdown under administrator control through GCP Console or the CLI; use an idle notification to inform the administrator without stopping the VM.
+- Keep VM startup and shutdown under administrator control through GCP Console or the CLI; provide periodic status and resource notifications without stopping the VM.
 - Make provisioning and operations reproducible, with independent backups and a defined recovery process.
 - Migrate existing games from The Forge while preserving usable worlds, content, and authentication.
 
@@ -103,11 +103,11 @@ The administrator starts and stops the VM through GCP Console or `npm run infra:
 
 Browser-based startup has been abandoned. There is no public availability service, startup function, or entry-hostname cutover. If manual startup becomes a problem, a shared-password startup page may be evaluated separately; it is not approved for implementation.
 
-### Idle Notification
+### VM Status and Resource Notifications
 
-Use one local Node.js systemd service to poll established TCP connections to Foundry's port 30000 in its container network namespace and SSH port 22 on the host once per minute. Any connection resets the idle timer. Configure its timeout as `IDLE_TIMEOUT_MINUTES`, a whole number from 1 to 1440 with a default of 30. On expiry, post one alert to the administrator's Discord incoming webhook and leave Foundry and the VM running. The same service checks root filesystem use, host CPU utilization, and incoming and outgoing throughput on the default network interface. Configurable limits default to 80% disk, 85% CPU, and 50 Mbps per network direction. Post one notification per threshold crossing and one recovery notification when the metric clears; persist resource alert states on the boot disk across VM restarts. Socket-inspection errors count as activity; failed posts retry on the next poll. Store the webhook URL in a separate Secret Manager secret and grant the VM service account access to that secret only. No Cloud Monitoring metrics, Ops Agent, Compute Engine shutdown permission, or backup hook is needed.
+Use one local Node.js systemd service for Discord status reports and resource threshold alerts. After Foundry is HTTP-ready and public DNS resolves to the VM, post an initial status report and repeat every 30 minutes while online. Include CPU utilization and capacity, one-, five-, and fifteen-minute load averages, memory and root disk capacity and usage in decimal GB, and uptime since boot. During clean Foundry shutdown, post one final status report. Keep the same service's threshold alerts independent: disk, CPU, and incoming/outgoing network thresholds default to 80%, 85%, and 50 Mbps. Send one alert on each threshold crossing and one recovery notification when the metric clears; persist threshold states on the boot disk across VM restarts. Failed posts retry on the next poll. Store the webhook URL in a separate Secret Manager secret and grant the VM service account access to that secret only. No Cloud Monitoring metrics, Ops Agent, Compute Engine shutdown permission, or backup hook is needed.
 
-The connection-based idle signal favors safety over precise activity accounting: idle browser WebSockets and SSH shells delay the alert, brief requests between polls may be missed, and GCP Console actions are not visible. CPU and network rates need two samples after startup. Discord and network availability affect alert delivery, but never stop the VM. See the [VM monitoring implementation](idle-notification.md) for setup and validation details.
+CPU and network resource rates need two samples after monitor startup. Discord and network availability affect alert delivery, but never stop the VM. See the [VM monitoring implementation](status-notifications.md) for setup and validation details.
 
 ### Data Protection and Migration
 
@@ -121,10 +121,10 @@ Validate worlds, modules, assets, premium content, and native user authenticatio
 
 ## Delivery Phases
 
-| Phase                | Intended outcome                                                                                                                             | Validation focus                                                                                                                           |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1: Manual lifecycle  | Provision hosting, Secret Manager credential delivery, DNS updates, persistent runtime, and HTTPS; start and stop through the console or CLI | Secret retrieval and failure handling, Foundry readiness after boot, data persistence, DNS changes, TLS, sizing, and working game sessions |
-| 2: Idle notification | Add the local connection monitor and Discord webhook notification                                                                            | Validate connection detection, Secret Manager delivery, retry behavior, and that the VM stays running                                      |
+| Phase               | Intended outcome                                                                                                                             | Validation focus                                                                                                                           |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1: Manual lifecycle | Provision hosting, Secret Manager credential delivery, DNS updates, persistent runtime, and HTTPS; start and stop through the console or CLI | Secret retrieval and failure handling, Foundry readiness after boot, data persistence, DNS changes, TLS, sizing, and working game sessions |
+| 2: VM monitoring    | Add periodic status reports and resource threshold alerts through the local monitor and Discord webhook                                      | Validate DNS-gated startup status, 30-minute cadence, clean-shutdown report, threshold transitions, retry behavior, and VM remains running |
 
 Validate basic hosting before introducing later automation. Record implementation details and verification evidence in the corresponding implementation documents.
 
@@ -141,7 +141,7 @@ The README's November 2026 planning estimate is approximately $14–25 annually 
 - Measure cold startup, CPU and disk performance, and actual storage consumption.
 - Validate DNS propagation and HTTPS readiness after ephemeral IP changes.
 - Verify explicit `STANDARD` VM access configuration in the OpenTofu plan and deployed resource, and validate game latency and connection reliability with Standard Tier routing.
-- Validate the connection-based idle detection and Discord notification behavior described in [Idle Notification](idle-notification.md).
+- Validate periodic VM status reports and resource threshold notifications described in [VM Monitoring](status-notifications.md).
 - Validate snapshot restoration and actual storage costs; evaluate application-consistent hooks if needed.
 - Validate module-specific settings and premium content migration.
 

@@ -58,7 +58,7 @@ OpenTofu does not need a separate installation; the repository includes an insta
 ## Optional
 
 - **Custom DNS for public HTTPS access.** A base-domain value is needed in `.env`; control of that domain is only needed to publish the game hostnames. After provisioning, `npm run infra:details` prints the Cloud DNS nameservers for `vtt.<BASE_DOMAIN>`. At your existing DNS provider, add NS records for the **`vtt` subdomain** using all the nameservers shown. This delegates only that subdomain; keep the parent domain at its current provider. Do not manually create A records: when the VM starts, it updates `vtt.<BASE_DOMAIN>` and `game.vtt.<BASE_DOMAIN>` to its current IP. After delegation propagates, allow DNS and HTTPS to become ready, then open `https://game.vtt.<BASE_DOMAIN>`. Without delegation, the VM can run but the public hostnames and HTTPS will not work.
-- **Discord incoming webhook** for idle and resource notifications. Add the webhook URL as a version of the `foundry-idle-discord-webhook` secret, then set `IDLE_DISCORD_WEBHOOK_SECRET_VERSION` in `.env` to its numeric version. Leave it empty to disable notifications. See [Hosting Infrastructure](docs/hosting-infrastructure.md#configure-the-discord-webhook-secret).
+- **Discord incoming webhook** for periodic status updates and resource alerts. Add the webhook URL as a version of the `foundry-idle-discord-webhook` secret, then set `IDLE_DISCORD_WEBHOOK_SECRET_VERSION` in `.env` to its numeric version. Leave it empty to disable notifications. See [Hosting Infrastructure](docs/hosting-infrastructure.md#configure-the-discord-webhook-secret).
 
 ## Migrating an Existing World
 

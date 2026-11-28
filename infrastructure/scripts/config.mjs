@@ -11,7 +11,6 @@ export function parseConfiguration(text) {
   const foundryVersion = values.FOUNDRY_VERSION;
   const foundrySecretVersion = values.FOUNDRY_SECRET_VERSION || "";
   const idleDiscordWebhookSecretVersion = values.IDLE_DISCORD_WEBHOOK_SECRET_VERSION || "";
-  const idleTimeoutMinutes = values.IDLE_TIMEOUT_MINUTES || "30";
   const monitorDiskThresholdPercent = values.MONITOR_DISK_THRESHOLD_PERCENT || "80";
   const monitorCpuThresholdPercent = values.MONITOR_CPU_THRESHOLD_PERCENT || "85";
   const monitorNetworkThresholdMbps = values.MONITOR_NETWORK_THRESHOLD_MBPS || "50";
@@ -47,9 +46,6 @@ export function parseConfiguration(text) {
       "IDLE_DISCORD_WEBHOOK_SECRET_VERSION must be an explicit positive version number, or empty to disable Discord notifications.",
     );
   }
-  if (!/^[1-9][0-9]*$/.test(idleTimeoutMinutes) || Number(idleTimeoutMinutes) > 1440) {
-    throw new Error("IDLE_TIMEOUT_MINUTES must be a whole number from 1 to 1440.");
-  }
   for (const [name, value] of [
     ["MONITOR_DISK_THRESHOLD_PERCENT", monitorDiskThresholdPercent],
     ["MONITOR_CPU_THRESHOLD_PERCENT", monitorCpuThresholdPercent],
@@ -73,7 +69,6 @@ export function parseConfiguration(text) {
     foundryVersion,
     foundrySecretVersion,
     idleDiscordWebhookSecretVersion,
-    idleTimeoutMinutes: Number(idleTimeoutMinutes),
     monitorDiskThresholdPercent: Number(monitorDiskThresholdPercent),
     monitorCpuThresholdPercent: Number(monitorCpuThresholdPercent),
     monitorNetworkThresholdMbps: Number(monitorNetworkThresholdMbps),

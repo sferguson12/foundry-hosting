@@ -9,7 +9,7 @@
 
 Host Foundry Virtual Tabletop on Google Cloud Platform (GCP), running the server only when needed to minimize costs while preserving persistent game data, secure access, and standard Foundry compatibility.
 
-The administrator starts and stops the VM through GCP Console or the CLI. Players request startup from the administrator. The optional local monitor posts Discord alerts for idle periods and disk, CPU, or network thresholds; it does not shut down the VM.
+The administrator starts and stops the VM through GCP Console or the CLI. Players request startup from the administrator. The optional local monitor posts periodic Discord status messages and disk, CPU, and network threshold alerts; it does not shut down the VM.
 
 ## Project Documentation
 
@@ -19,7 +19,7 @@ The administrator starts and stops the VM through GCP Console or the CLI. Player
 - [Phase 1 hosting plan](docs/hosting-plan.md): provisioning, Secret Manager delivery, runtime startup, and manual delegation.
 - [Hosting infrastructure implementation](docs/hosting-infrastructure.md): provisioning commands, resource protections, and console secret-entry instructions.
 - [Hosting runtime implementation](docs/hosting-runtime.md): secret retrieval, ordered startup, DNS updates, and HTTPS activation.
-- [Idle notification implementation](docs/idle-notification.md): local connection monitoring, Discord webhook setup, and operations.
+- [VM monitoring implementation](docs/status-notifications.md): periodic status reports, resource alerts, Discord webhook setup, and operations.
 - [Snapshot backups implementation](docs/snapshot-backups.md): weekly Sunday disk backups, 90-day retention, and verification.
 - [Foundry version upgrades](docs/foundry-upgrades.md): release selection, consistent backups, deployment, acceptance checks, and rollback.
 
@@ -123,11 +123,9 @@ The observed cold-start time is adequate for this on-demand operating model.
 
 Browser-based startup has been abandoned. If manual startup becomes inconvenient, a shared-password startup page may be reconsidered; it is outside the current scope. Players do not need Google accounts to join Foundry.
 
-### Phase 2 — Idle Notification
+### Phase 2 — VM Monitoring
 
-The local Node.js monitor described in the [VM monitoring implementation](docs/idle-notification.md) checks idle connections and disk, CPU, and network use once per minute. It posts one Discord message when a resource crosses its configured threshold and one when it clears. Defaults are 80% disk, 85% CPU, and 50 Mbps in either network direction. The same webhook supports idle alerts; leave `IDLE_DISCORD_WEBHOOK_SECRET_VERSION` empty to disable Discord notifications.
-
-The connection check is intentionally a coarse signal: idle browser tabs and SSH shells delay the alert, while brief requests between polls may not reset the timer. The webhook URL is stored in a separate Secret Manager secret.
+The local Node.js monitor described in the [VM monitoring implementation](docs/status-notifications.md) posts a system status message after startup DNS validation and every 30 minutes thereafter, plus a final message during clean shutdown. Status messages include CPU, load average, memory, disk, and uptime. Resource threshold alerts remain independent: disk defaults to 80%, CPU to 85%, and incoming or outgoing network to 50 Mbps. The webhook URL is stored in a separate Secret Manager secret; leave `IDLE_DISCORD_WEBHOOK_SECRET_VERSION` empty to disable Discord notifications.
 
 ## Backup and Recovery
 
@@ -210,7 +208,7 @@ Store OpenTofu state in GCS using the `gcs` backend, with state locking, bucket 
 - CPU performance, HDD performance and disk consumption.
 - DNS propagation and HTTPS readiness following IP changes.
 - Explicit Standard Tier configuration and deployed VM network tier; game latency and connection reliability with Standard Tier routing.
-- Reliable idle detection and graceful shutdown.
+- Reliable status reporting and graceful shutdown.
 - Backup consistency, retention and recovery.
 - Migration of module-specific configuration and premium content.
 

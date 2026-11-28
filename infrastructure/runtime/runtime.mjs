@@ -1,7 +1,8 @@
-import { readFile, writeFile, mkdir, chmod, chown, rename, statfs } from "node:fs/promises";
+import { readFile, writeFile, mkdir, chmod, chown, rename, statfs, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { resolve4 } from "node:dns/promises";
+import os from "node:os";
 import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -226,6 +227,7 @@ async function proxy(config) {
     return;
   }
   compose(["up", "-d", "caddy"]);
+  await writeFile("/run/foundry/public-ready", "ready\n", { mode: 0o600 });
   console.log("HTTPS proxy started after public DNS validation.");
 }
 
@@ -238,6 +240,8 @@ async function start(config) {
   const credentials = decodeCredentials(secret.payload);
 
   await mkdir("/run/foundry", { recursive: true, mode: 0o700 });
+  await rm("/run/foundry/public-ready", { force: true });
+  await rm("/run/foundry/status-state.json", { force: true });
   if ((await statfs("/run/foundry")).type !== 0x01021994)
     throw new Error("Credential delivery directory must reside on tmpfs.");
   await chmod("/run/foundry", 0o700);
@@ -294,33 +298,6 @@ async function start(config) {
   }
   console.log("Pinned Foundry container is HTTP-ready.");
   await proxy(config);
-}
-
-function checkedCommand(command, args) {
-  const result = spawnSync(command, args, { encoding: "utf8", maxBuffer: 1024 * 1024 });
-  if (result.error || result.status !== 0) throw new Error("Socket inspection command failed.");
-  return result.stdout.trim();
-}
-
-export function hasActiveConnections() {
-  const pid = checkedCommand("/usr/bin/docker", ["inspect", "-f", "{{.State.Pid}}", "foundry"]);
-  if (!/^[1-9][0-9]*$/.test(pid)) throw new Error("Foundry container process is unavailable.");
-  const foundrySockets = checkedCommand("/usr/bin/nsenter", [
-    "--target",
-    pid,
-    "--net",
-    "/usr/bin/ss",
-    "-Htn",
-    "state",
-    "established",
-    "sport",
-    "=",
-    ":30000",
-  ]);
-  if (foundrySockets) return true;
-  return Boolean(
-    checkedCommand("/usr/bin/ss", ["-Htn", "state", "established", "sport", "=", ":22"]),
-  );
 }
 
 export function parseCpuCounters(text) {
@@ -404,13 +381,11 @@ async function sendDiscordMessage(webhookUrl, content) {
       signal: AbortSignal.timeout(10_000),
     });
   } catch {
-    console.error("Discord notification request failed; retrying on the next poll.");
+    console.error("Discord notification request failed.");
     return false;
   }
   if (!response.ok) {
-    console.error(
-      `Discord notification returned HTTP ${response.status}; retrying on the next poll.`,
-    );
+    console.error(`Discord notification returned HTTP ${response.status}.`);
     return false;
   }
   return true;
@@ -479,27 +454,118 @@ async function readResourceMetrics(previousCpu, previousNetwork, elapsedSeconds)
   return { metrics, nextCpu, nextNetwork };
 }
 
-async function monitor(config) {
-  if (!/^[1-9][0-9]*$/.test(config.idleWebhookSecretVersion ?? "")) {
-    console.log("Discord monitoring alerts are disabled; no webhook secret version is selected.");
-    return;
+function formatBytesAsGB(bytes) {
+  return (bytes / 1_000_000_000).toFixed(1);
+}
+
+function parseMemory(text) {
+  const values = Object.fromEntries(
+    text
+      .split(/\r?\n/)
+      .map((line) => line.match(/^(MemTotal|MemAvailable):\s+(\d+)\s+kB$/))
+      .filter(Boolean)
+      .map((match) => [match[1], Number(match[2]) * 1024]),
+  );
+  if (!Number.isFinite(values.MemTotal) || !Number.isFinite(values.MemAvailable))
+    throw new Error("Memory counters are unavailable.");
+  return { total: values.MemTotal, used: values.MemTotal - values.MemAvailable };
+}
+
+function formatUptime(seconds) {
+  const totalMinutes = Math.floor(seconds / 60);
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  return [days ? `${days}d` : null, hours ? `${hours}h` : null, `${minutes}m`]
+    .filter(Boolean)
+    .join(" ");
+}
+
+async function systemStatusLines() {
+  const [memoryText, filesystem, uptimeText, cpuBeforeText] = await Promise.all([
+    readFile("/proc/meminfo", "utf8"),
+    statfs("/"),
+    readFile("/proc/uptime", "utf8"),
+    readFile("/proc/stat", "utf8").then((text) => text.split(/\r?\n/, 1)[0]),
+  ]);
+  await delay(1000);
+  const cpuAfterText = await readFile("/proc/stat", "utf8").then(
+    (text) => text.split(/\r?\n/, 1)[0],
+  );
+  const cpuPercent = cpuUtilization(
+    parseCpuCounters(cpuBeforeText),
+    parseCpuCounters(cpuAfterText),
+  );
+  const memory = parseMemory(memoryText);
+  const diskTotal = filesystem.blocks * filesystem.bsize;
+  const diskUsed = (filesystem.blocks - filesystem.bfree) * filesystem.bsize;
+  const uptimeSeconds = Number(uptimeText.trim().split(/\s+/, 1)[0]);
+  const loadAverage = os.loadavg();
+  if (!Number.isFinite(uptimeSeconds) || uptimeSeconds < 0)
+    throw new Error("System uptime is unavailable.");
+  return [
+    `CPU: ${cpuPercent.toFixed(0)}% used / ${os.availableParallelism()} vCPU`,
+    `Load average (1/5/15 min): ${loadAverage.map((value) => value.toFixed(2)).join(" / ")}`,
+    `Memory: ${formatBytesAsGB(memory.used)} / ${formatBytesAsGB(memory.total)} GB (${((memory.used / memory.total) * 100).toFixed(0)}% used)`,
+    `Disk (/): ${formatBytesAsGB(diskUsed)} / ${formatBytesAsGB(diskTotal)} GB (${((diskUsed / diskTotal) * 100).toFixed(0)}% used)`,
+    `Uptime since boot: ${formatUptime(uptimeSeconds)}`,
+  ];
+}
+
+async function statusMessage(title) {
+  try {
+    return `${title}\n${(await systemStatusLines()).join("\n")}`;
+  } catch {
+    console.error("Status metrics could not be read; skipping this status report.");
+    return null;
   }
+}
+
+async function saveStatusState(path, state) {
+  try {
+    await writeFile(path, JSON.stringify(state), { mode: 0o600 });
+  } catch {
+    console.error(
+      "Status schedule state could not be saved; this monitor restart may repeat a status.",
+    );
+  }
+}
+
+async function loadWebhook(config) {
+  if (!/^[1-9][0-9]*$/.test(config.idleWebhookSecretVersion ?? "")) return null;
   const token = JSON.parse(await metadata("instance/service-accounts/default/token")).access_token;
   const secretUrl = `https://secretmanager.googleapis.com/v1/projects/${config.projectId}/secrets/${config.idleWebhookSecretId}/versions/${config.idleWebhookSecretVersion}:access`;
   const secret = await api(secretUrl, token);
-  const webhookUrl = decodeDiscordWebhook(secret.payload);
+  return decodeDiscordWebhook(secret.payload);
+}
+
+async function stop() {
+  try {
+    const webhookUrl = await readFile("/run/foundry/discord-webhook-url", "utf8");
+    const lines = await systemStatusLines();
+    await sendDiscordMessage(
+      webhookUrl.trim(),
+      `🛑 Foundry is shutting down cleanly.\n${lines.join("\n")}`,
+    );
+  } catch {
+    console.error("Shutdown status could not be delivered; continuing shutdown.");
+  }
+  compose(["down", "--timeout", "120"]);
+}
+
+async function monitor(config) {
+  const webhookUrl = await loadWebhook(config);
+  if (!webhookUrl) {
+    console.log("Discord monitoring alerts are disabled; no webhook secret version is selected.");
+    return;
+  }
+  await writeFile("/run/foundry/discord-webhook-url", webhookUrl, { mode: 0o600 });
+  await chmod("/run/foundry/discord-webhook-url", 0o600);
   console.log("Discord monitoring webhook loaded.");
 
-  const idleTimeoutMinutes = config.idleTimeoutMinutes ?? 30;
-  if (
-    !Number.isInteger(idleTimeoutMinutes) ||
-    idleTimeoutMinutes < 1 ||
-    idleTimeoutMinutes > 1440
-  ) {
-    throw new Error("Idle timeout must be a whole number of minutes from 1 to 1440.");
-  }
   const pollIntervalMs = 60_000;
-  const idleThresholdMs = idleTimeoutMinutes * 60_000;
+  const statusCheckIntervalMs = 5_000;
+  const statusIntervalMs = 30 * 60_000;
   const thresholds = {
     disk: config.monitorDiskThresholdPercent ?? 80,
     cpu: config.monitorCpuThresholdPercent ?? 85,
@@ -512,58 +578,81 @@ async function monitor(config) {
   }
   const statePath = `${process.env.STATE_DIRECTORY ?? "/var/lib/foundry-monitor"}/threshold-state.json`;
   const thresholdState = await loadThresholdState(statePath);
-  let lastActivityAt = Date.now();
-  let notificationSent = false;
+  const statusStatePath = "/run/foundry/status-state.json";
+  let statusState = { startupSent: false, lastStatusAt: 0 };
+  try {
+    statusState = { ...statusState, ...JSON.parse(await readFile(statusStatePath, "utf8")) };
+  } catch (error) {
+    if (error.code !== "ENOENT")
+      console.error("Status schedule state could not be read; starting fresh.");
+  }
   let previousCpu = null;
   let previousNetwork = null;
   let previousPollAt = Date.now();
+  let nextResourcePollAt = Date.now();
+  let stopping = false;
+  process.once("SIGTERM", () => {
+    stopping = true;
+  });
+  process.once("SIGINT", () => {
+    stopping = true;
+  });
   while (true) {
-    await delay(pollIntervalMs);
     const now = Date.now();
-    const { metrics, nextCpu, nextNetwork } = await readResourceMetrics(
-      previousCpu,
-      previousNetwork,
-      (now - previousPollAt) / 1000,
-    );
-    previousCpu = nextCpu;
-    previousNetwork = nextNetwork;
-    previousPollAt = now;
-    const events = thresholdTransitions(thresholdState, metrics, thresholds);
-    if (
-      events.length &&
-      (await sendDiscordMessage(webhookUrl, events.map((event) => event.message).join("\n")))
-    ) {
-      const previousState = { ...thresholdState };
-      for (const event of events) thresholdState[event.key] = event.overThreshold;
-      try {
-        await saveThresholdState(statePath, thresholdState);
-      } catch {
-        Object.assign(thresholdState, previousState);
-        console.error(
-          "Monitor alert state could not be saved; a later restart might repeat an alert.",
-        );
+    if (now >= nextResourcePollAt) {
+      const { metrics, nextCpu, nextNetwork } = await readResourceMetrics(
+        previousCpu,
+        previousNetwork,
+        (now - previousPollAt) / 1000,
+      );
+      previousCpu = nextCpu;
+      previousNetwork = nextNetwork;
+      previousPollAt = now;
+      nextResourcePollAt = now + pollIntervalMs;
+      const events = thresholdTransitions(thresholdState, metrics, thresholds);
+      if (
+        events.length &&
+        (await sendDiscordMessage(webhookUrl, events.map((event) => event.message).join("\n")))
+      ) {
+        const previousState = { ...thresholdState };
+        for (const event of events) thresholdState[event.key] = event.overThreshold;
+        try {
+          await saveThresholdState(statePath, thresholdState);
+        } catch {
+          Object.assign(thresholdState, previousState);
+          console.error(
+            "Monitor alert state could not be saved; a later restart might repeat an alert.",
+          );
+        }
       }
     }
 
-    let active;
+    let publicReady = false;
     try {
-      active = hasActiveConnections();
-    } catch {
-      console.error("Idle activity check failed; treating the VM as active.");
-      active = true;
+      await readFile("/run/foundry/public-ready", "utf8");
+      publicReady = true;
+    } catch {}
+    if (publicReady && !statusState.startupSent) {
+      const message = await statusMessage("🟢 Foundry is online.");
+      if (message && (await sendDiscordMessage(webhookUrl, message))) {
+        statusState = { startupSent: true, lastStatusAt: Date.now() };
+        await saveStatusState(statusStatePath, statusState);
+        console.log("Startup status message sent after public DNS validation.");
+      }
+    } else if (
+      publicReady &&
+      statusState.startupSent &&
+      Date.now() - statusState.lastStatusAt >= statusIntervalMs
+    ) {
+      const message = await statusMessage("📊 Foundry status (30-minute update).");
+      if (message && (await sendDiscordMessage(webhookUrl, message))) {
+        statusState.lastStatusAt = Date.now();
+        await saveStatusState(statusStatePath, statusState);
+        console.log("Periodic status message sent.");
+      }
     }
-
-    if (active) {
-      lastActivityAt = Date.now();
-      notificationSent = false;
-      continue;
-    }
-    if (notificationSent || Date.now() - lastActivityAt < idleThresholdMs) continue;
-
-    const content = `Foundry has been idle for ${idleTimeoutMinutes} minute${idleTimeoutMinutes === 1 ? "" : "s"} and is still running.`;
-    if (!(await sendDiscordMessage(webhookUrl, content))) continue;
-    notificationSent = true;
-    console.log("Discord idle notification sent; the VM remains running.");
+    if (stopping) break;
+    await delay(statusCheckIntervalMs);
   }
 }
 
@@ -571,6 +660,7 @@ async function main() {
   const config = JSON.parse(await readFile(`${directory}/runtime-config.json`, "utf8"));
   if (process.argv[2] === "start") await start(config);
   else if (process.argv[2] === "proxy") await proxy(config);
+  else if (process.argv[2] === "stop") await stop();
   else if (process.argv[2] === "monitor") await monitor(config);
   else throw new Error("Expected start, proxy, or monitor command.");
 }

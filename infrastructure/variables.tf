@@ -70,17 +70,6 @@ variable "idle_discord_webhook_secret_version" {
   }
 }
 
-variable "idle_timeout_minutes" {
-  description = "Whole-minute idle duration before sending a Discord notification; defaults to 30 minutes."
-  type        = number
-  default     = 30
-
-  validation {
-    condition     = var.idle_timeout_minutes >= 1 && var.idle_timeout_minutes <= 1440 && floor(var.idle_timeout_minutes) == var.idle_timeout_minutes
-    error_message = "Set the idle timeout to a whole number of minutes from 1 to 1440."
-  }
-}
-
 variable "monitor_disk_threshold_percent" {
   description = "Used filesystem percentage that opens a disk alert; defaults to 80 percent."
   type        = number

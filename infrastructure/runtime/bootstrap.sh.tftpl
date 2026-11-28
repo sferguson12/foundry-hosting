@@ -22,7 +22,7 @@ StartLimitIntervalSec=0
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/bin/node /opt/foundry/runtime.mjs start
-ExecStop=/usr/bin/docker compose -f /opt/foundry/compose.json down --timeout 120
+ExecStop=/usr/bin/node /opt/foundry/runtime.mjs stop
 TimeoutStartSec=600
 TimeoutStopSec=150
 Restart=on-failure
@@ -52,9 +52,9 @@ WantedBy=timers.target
 UNIT
 cat > /etc/systemd/system/idle-monitor.service <<'UNIT'
 [Unit]
-Description=Foundry idle notification monitor
-Requires=foundry.service
-After=foundry.service docker.service network-online.target
+Description=Foundry status and resource monitor
+ConditionPathExists=/run/foundry/config.json
+After=docker.service network-online.target
 Wants=network-online.target
 
 [Service]
@@ -62,6 +62,7 @@ Type=simple
 StateDirectory=foundry-monitor
 StateDirectoryMode=0700
 ExecStart=/usr/bin/node /opt/foundry/runtime.mjs monitor
+TimeoutStartSec=600
 Restart=on-failure
 RestartSec=30
 UMask=0077
@@ -72,5 +73,17 @@ UNIT
 systemctl daemon-reload
 systemctl enable --now docker.service
 systemctl enable --now foundry-proxy.timer
-systemctl restart foundry.service
+systemctl restart foundry.service || true
+foundry_active=0
+for attempt in $(seq 1 300); do
+  if systemctl is-active --quiet foundry.service; then
+    foundry_active=1
+    break
+  fi
+  sleep 2
+done
+if [ "$foundry_active" -ne 1 ]; then
+  echo "Foundry service did not become active; the monitor was not started."
+  exit 1
+fi
 systemctl enable --now idle-monitor.service

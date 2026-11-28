@@ -214,7 +214,6 @@ async function main() {
     TF_VAR_foundry_version: config.foundryVersion,
     TF_VAR_foundry_secret_version: config.foundrySecretVersion,
     TF_VAR_idle_discord_webhook_secret_version: config.idleDiscordWebhookSecretVersion,
-    TF_VAR_idle_timeout_minutes: String(config.idleTimeoutMinutes),
     TF_VAR_monitor_disk_threshold_percent: String(config.monitorDiskThresholdPercent),
     TF_VAR_monitor_cpu_threshold_percent: String(config.monitorCpuThresholdPercent),
     TF_VAR_monitor_network_threshold_mbps: String(config.monitorNetworkThresholdMbps),
@@ -387,7 +386,7 @@ async function main() {
           hosting.idle_webhook_secret_id,
           projectFlag,
         ]);
-        console.log(`Idle notification webhook secret: ${hosting.idle_webhook_secret_url}`);
+        console.log(`Discord notification webhook secret: ${hosting.idle_webhook_secret_url}`);
         console.log(
           `Enabled webhook secret versions: ${
             webhookVersions

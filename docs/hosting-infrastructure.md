@@ -17,7 +17,7 @@ Use the local environment settings documented in [.env.example](../.env.example)
 | DNS permissions        | Custom record-update role bound to the Foundry zone only                                                                                                                                                |
 | Credential access      | Secret Accessor bound to the Foundry credential secret only                                                                                                                                             |
 | Secret                 | Empty `foundry-credentials` container with a replica in `GCP_REGION` and deletion protection                                                                                                            |
-| Idle notification      | Empty `foundry-idle-discord-webhook` secret with a replica in `GCP_REGION`; VM service account access is limited to this secret                                                                         |
+| Discord notifications  | Empty `foundry-idle-discord-webhook` secret with a replica in `GCP_REGION`; VM service account access is limited to this secret                                                                         |
 | Boot disk              | Separate 15 GiB `pd-standard` disk initialized from Debian 13, protected against destruction and retained on VM deletion                                                                                |
 | Backups                | Standard snapshots every Sunday at 09:00 UTC, retained for 90 days, stored in `GCP_REGION`; see [snapshot backups](snapshot-backups.md)                                                                 |
 | VM                     | Required `GCP_MACHINE_TYPE` (template `e2-custom-2-4096`) in the first available zone alphabetically within `GCP_REGION`; Shielded VM enabled, explicit `STANDARD` IPv4 networking, deletion protection |
@@ -66,17 +66,17 @@ Use JSON escaping for quotes and backslashes in values. Keep the payload out of 
 
 ## Configure the Discord Webhook Secret
 
-1. Run `npm run infra:details` and open the **Idle notification webhook secret** link.
+1. Run `npm run infra:details` and open the **Discord notification webhook secret** link.
 2. Add a new Secret Manager version containing only the Discord webhook URL you created.
 3. Note its numeric version and set `IDLE_DISCORD_WEBHOOK_SECRET_VERSION` in local `.env`.
-4. Set the optional idle and resource thresholds: `IDLE_TIMEOUT_MINUTES` defaults to 30; `MONITOR_DISK_THRESHOLD_PERCENT` defaults to 80; `MONITOR_CPU_THRESHOLD_PERCENT` defaults to 85; `MONITOR_NETWORK_THRESHOLD_MBPS` defaults to 50.
-5. Review `npm run infra:plan` before applying. The URL is not included in OpenTofu variables or state; only the non-secret version number and timeout are configured.
+4. Set the optional resource thresholds: `MONITOR_DISK_THRESHOLD_PERCENT` defaults to 80; `MONITOR_CPU_THRESHOLD_PERCENT` defaults to 85; `MONITOR_NETWORK_THRESHOLD_MBPS` defaults to 50.
+5. Review `npm run infra:plan` before applying. The URL is not included in OpenTofu variables or state; only the non-secret version number and thresholds are configured.
 
 Leave the version empty to keep Discord notifications disabled. The runtime reads the selected version and all monitor thresholds when the VM starts. If changing the webhook version or thresholds on a running VM, apply the configuration and deliberately stop/start the VM to run updated startup metadata.
 
 ## Activation and DNS Handoff
 
-Once an enabled numeric Foundry secret version has been selected, set `FOUNDRY_SECRET_VERSION` locally. To enable idle and resource notifications, also set `IDLE_DISCORD_WEBHOOK_SECRET_VERSION` to the enabled webhook secret version. Review a new plan and apply to activate the [Node.js runtime](hosting-runtime.md); selecting the Foundry version can start the VM. Verify runtime and container restart behavior before accepting the deployment.
+Once an enabled numeric Foundry secret version has been selected, set `FOUNDRY_SECRET_VERSION` locally. To enable periodic status messages and resource alerts, also set `IDLE_DISCORD_WEBHOOK_SECRET_VERSION` to the enabled webhook secret version. Review a new plan and apply to activate the [Node.js runtime](hosting-runtime.md); selecting the Foundry version can start the VM. Verify runtime and container restart behavior before accepting the deployment.
 
 Use the nameservers from `infra:details` to manually delegate the `vtt` subdomain at the existing parent DNS provider. The zone initially contains NS and SOA records; runtime DNS updates supply the A records. Public game access and TLS validation follow delegation and propagation.
 
