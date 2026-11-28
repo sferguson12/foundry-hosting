@@ -35,8 +35,8 @@ output "hosting" {
     dns_zone                = google_dns_managed_zone.foundry.name
     dns_name                = google_dns_managed_zone.foundry.dns_name
     nameservers             = google_dns_managed_zone.foundry.name_servers
-    secret_id               = google_secret_manager_secret.foundry.secret_id
-    secret_url              = "https://console.cloud.google.com/security/secret-manager/secret/${google_secret_manager_secret.foundry.secret_id}/versions?project=${var.project_id}"
+    foundry_secret_id       = google_secret_manager_secret.foundry.secret_id
+    foundry_secret_url      = "https://console.cloud.google.com/security/secret-manager/secret/${google_secret_manager_secret.foundry.secret_id}/versions?project=${var.project_id}"
     idle_webhook_secret_id  = google_secret_manager_secret.idle_discord_webhook.secret_id
     idle_webhook_secret_url = "https://console.cloud.google.com/security/secret-manager/secret/${google_secret_manager_secret.idle_discord_webhook.secret_id}/versions?project=${var.project_id}"
     vm_account              = google_service_account.vm.email

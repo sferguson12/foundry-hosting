@@ -192,7 +192,7 @@ async function main() {
       if (!disk.type.endsWith('/pd-standard') || Number(disk.sizeGb) !== 15) {
         throw new Error('Deployed boot disk does not match the expected type and size.');
       }
-      const secretPolicy = cloudJson(['secrets', 'get-iam-policy', hosting.secret_id, projectFlag]);
+      const secretPolicy = cloudJson(['secrets', 'get-iam-policy', hosting.foundry_secret_id, projectFlag]);
       if (!secretPolicy.bindings?.some(binding => binding.role === 'roles/secretmanager.secretAccessor' &&
           binding.members?.includes(`serviceAccount:${hosting.vm_account}`))) {
         throw new Error('The runtime secret access grant is missing.');
@@ -206,8 +206,8 @@ async function main() {
       if (zone.dnsName !== `vtt.${config.baseDomain}.`) throw new Error('Unexpected DNS delegation zone.');
       console.log(`Hosting verified: STANDARD networking, persistent disk, secret IAM, and DNS zone. VM status: ${instance.status}.`);
       if (command === 'details') {
-        const versions = cloudJson(['secrets', 'versions', 'list', hosting.secret_id, projectFlag]);
-        console.log(`Foundry secret: ${hosting.secret_url}`);
+        const versions = cloudJson(['secrets', 'versions', 'list', hosting.foundry_secret_id, projectFlag]);
+        console.log(`Foundry secret: ${hosting.foundry_secret_url}`);
         console.log(`Enabled secret versions: ${versions.filter(version => version.state === 'ENABLED').map(version => version.name.split('/').at(-1)).join(', ') || 'none'}`);
         const webhookVersions = cloudJson(['secrets', 'versions', 'list', hosting.idle_webhook_secret_id, projectFlag]);
         console.log(`Idle notification webhook secret: ${hosting.idle_webhook_secret_url}`);
