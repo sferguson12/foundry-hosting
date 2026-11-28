@@ -240,8 +240,12 @@ async function monitor(config) {
   const webhookUrl = decodeDiscordWebhook(secret.payload);
   console.log('Idle notification webhook loaded.');
 
+  const idleTimeoutMinutes = config.idleTimeoutMinutes ?? 30;
+  if (!Number.isInteger(idleTimeoutMinutes) || idleTimeoutMinutes < 1 || idleTimeoutMinutes > 1440) {
+    throw new Error('Idle timeout must be a whole number of minutes from 1 to 1440.');
+  }
   const pollIntervalMs = 60_000;
-  const idleThresholdMs = 30 * 60_000;
+  const idleThresholdMs = idleTimeoutMinutes * 60_000;
   let lastActivityAt = Date.now();
   let notificationSent = false;
   while (true) {
@@ -267,7 +271,7 @@ async function monitor(config) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          content: 'Foundry has been idle for 30 minutes and is still running.',
+          content: `Foundry has been idle for ${idleTimeoutMinutes} minute${idleTimeoutMinutes === 1 ? '' : 's'} and is still running.`,
           allowed_mentions: { parse: [] },
         }),
         signal: AbortSignal.timeout(10_000),

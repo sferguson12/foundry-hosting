@@ -4,7 +4,7 @@ The [hosting infrastructure](hosting-infrastructure.md) installs the runtime thr
 
 ## Activation
 
-Populate the four-key Foundry JSON secret and the Discord webhook URL secret through the console as described in the infrastructure documentation. Put only their numeric versions in local `.env` as `FOUNDRY_SECRET_VERSION` and `IDLE_DISCORD_WEBHOOK_SECRET_VERSION`. Keep the Foundry version empty to provision a stopped VM; keep the notification version empty to disable idle alerts. The VM zone is derived automatically within `GCP_REGION`.
+Populate the four-key Foundry JSON secret and the Discord webhook URL secret through the console as described in the infrastructure documentation. Put only their numeric versions in local `.env` as `FOUNDRY_SECRET_VERSION` and `IDLE_DISCORD_WEBHOOK_SECRET_VERSION`. Set `IDLE_TIMEOUT_MINUTES` to a whole number from 1 to 1440 to choose the alert threshold; it defaults to 30. Keep the Foundry version empty to provision a stopped VM; keep the notification version empty to disable idle alerts. The VM zone is derived automatically within `GCP_REGION`.
 
 ```sh
 npm test
@@ -34,7 +34,7 @@ sudo systemctl restart foundry.service
 sudo systemctl status foundry.service foundry-proxy.timer idle-monitor.service
 ```
 
-These commands run on the VM through an authorized administrative connection. Foundry stops gracefully through Compose with a 120-second timeout. The service retries failed startup operations after 30 seconds; credential or DNS API errors stop Foundry without printing payloads. Unexpected container failures after successful startup require a service restart. The idle monitor checks established Foundry and SSH connections once per minute; after 30 idle minutes it posts one Discord message and keeps the VM running. Failed posts retry on the next poll. Socket-check errors count as activity. The monitor is disabled when no webhook secret version is selected.
+These commands run on the VM through an authorized administrative connection. Foundry stops gracefully through Compose with a 120-second timeout. The service retries failed startup operations after 30 seconds; credential or DNS API errors stop Foundry without printing payloads. Unexpected container failures after successful startup require a service restart. The idle monitor checks established Foundry and SSH connections once per minute; after the configured `IDLE_TIMEOUT_MINUTES` (30 by default) it posts one Discord message and keeps the VM running. Failed posts retry on the next poll. Socket-check errors count as activity. The monitor is disabled when no webhook secret version is selected.
 
 Changing startup metadata on a running VM does not automatically execute the new script. After an approved configuration or secret-version change, apply the plan and deliberately stop/start the VM to run the updated boot configuration. Subsequent boots reuse the selected Foundry and Discord webhook secret versions.
 

@@ -4,7 +4,7 @@
 
 Host Foundry Virtual Tabletop on Google Cloud Platform (GCP), running the server only when needed to minimize costs while preserving persistent game data, secure access, and standard Foundry compatibility.
 
-The administrator starts and stops the VM through GCP Console or the CLI. Players request startup from the administrator. The optional idle monitor posts a Discord alert after 30 minutes without detected connections; it does not shut down the VM.
+The administrator starts and stops the VM through GCP Console or the CLI. Players request startup from the administrator. The optional idle monitor posts a Discord alert after the configured timeout (30 minutes by default) without detected connections; it does not shut down the VM.
 
 ## Project Documentation
 
@@ -119,7 +119,7 @@ Browser-based startup has been abandoned. If manual startup becomes inconvenient
 
 ### Phase 2 — Idle Notification
 
-The local Node.js idle monitor described in the [idle notification implementation](docs/idle-notification.md) checks established connections to Foundry and SSH once per minute, then posts one Discord notification after 30 consecutive minutes without a connection. It leaves Foundry and the VM running. A new alert is eligible only after activity resumes and a later idle period begins. The implementation is ready for review; deployed behavior remains unvalidated. Leave `IDLE_DISCORD_WEBHOOK_SECRET_VERSION` empty to disable it.
+The local Node.js idle monitor described in the [idle notification implementation](docs/idle-notification.md) checks established connections to Foundry and SSH once per minute, then posts one Discord notification after the configured idle timeout (30 minutes by default) without a connection. Set `IDLE_TIMEOUT_MINUTES` to a whole number from 1 to 1440. It leaves Foundry and the VM running. A new alert is eligible only after activity resumes and a later idle period begins. Leave `IDLE_DISCORD_WEBHOOK_SECRET_VERSION` empty to disable it.
 
 The connection check is intentionally a coarse signal: idle browser tabs and SSH shells delay the alert, while brief requests between polls may not reset the timer. The webhook URL is stored in a separate Secret Manager secret.
 

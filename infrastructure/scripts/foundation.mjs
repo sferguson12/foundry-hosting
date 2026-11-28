@@ -138,6 +138,7 @@ async function main() {
     TF_VAR_foundry_version: config.foundryVersion,
     TF_VAR_foundry_secret_version: config.foundrySecretVersion,
     TF_VAR_idle_discord_webhook_secret_version: config.idleDiscordWebhookSecretVersion,
+    TF_VAR_idle_timeout_minutes: String(config.idleTimeoutMinutes),
     TF_IN_AUTOMATION: 'true',
     TF_LOG: 'OFF',
   };

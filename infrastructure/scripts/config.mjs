@@ -11,6 +11,7 @@ export function parseConfiguration(text) {
   const foundryVersion = values.FOUNDRY_VERSION;
   const foundrySecretVersion = values.FOUNDRY_SECRET_VERSION || '';
   const idleDiscordWebhookSecretVersion = values.IDLE_DISCORD_WEBHOOK_SECRET_VERSION || '';
+  const idleTimeoutMinutes = values.IDLE_TIMEOUT_MINUTES || '30';
   if (!projectId || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId)) {
     throw new Error('Set GCP_PROJECT_ID to a valid GCP project ID in .env.');
   }
@@ -34,7 +35,10 @@ export function parseConfiguration(text) {
   if (idleDiscordWebhookSecretVersion && !/^[1-9][0-9]*$/.test(idleDiscordWebhookSecretVersion)) {
     throw new Error('IDLE_DISCORD_WEBHOOK_SECRET_VERSION must be an explicit positive version number, or empty to disable idle notifications.');
   }
-  return { projectId, baseDomain: baseDomain.toLowerCase(), region, machineType, foundryImageTag, foundryVersion, foundrySecretVersion, idleDiscordWebhookSecretVersion };
+  if (!/^[1-9][0-9]*$/.test(idleTimeoutMinutes) || Number(idleTimeoutMinutes) > 1440) {
+    throw new Error('IDLE_TIMEOUT_MINUTES must be a whole number from 1 to 1440.');
+  }
+  return { projectId, baseDomain: baseDomain.toLowerCase(), region, machineType, foundryImageTag, foundryVersion, foundrySecretVersion, idleDiscordWebhookSecretVersion, idleTimeoutMinutes: Number(idleTimeoutMinutes) };
 }
 
 export function loadConfiguration(root) {

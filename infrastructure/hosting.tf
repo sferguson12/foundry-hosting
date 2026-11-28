@@ -236,6 +236,7 @@ resource "google_compute_instance" "foundry" {
         secretVersion            = var.foundry_secret_version
         idleWebhookSecretId      = google_secret_manager_secret.idle_discord_webhook.secret_id
         idleWebhookSecretVersion = var.idle_discord_webhook_secret_version
+        idleTimeoutMinutes       = var.idle_timeout_minutes
         dnsZone                  = google_dns_managed_zone.foundry.name
         entryHostname            = local.entry_hostname
         gameHostname             = local.game_hostname

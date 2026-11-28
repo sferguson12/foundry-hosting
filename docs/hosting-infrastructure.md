@@ -69,9 +69,10 @@ Use JSON escaping for quotes and backslashes in values. Keep the payload out of 
 1. Run `npm run infra:details` and open the **Idle notification webhook secret** link.
 2. Add a new Secret Manager version containing only the Discord webhook URL you created.
 3. Note its numeric version and set `IDLE_DISCORD_WEBHOOK_SECRET_VERSION` in local `.env`.
-4. Review `npm run infra:plan` before applying. The URL is not included in OpenTofu variables or state; only the non-secret version number is configured.
+4. Optionally set `IDLE_TIMEOUT_MINUTES` to a whole number from 1 to 1440. It defaults to 30.
+5. Review `npm run infra:plan` before applying. The URL is not included in OpenTofu variables or state; only the non-secret version number and timeout are configured.
 
-Leave the version empty to keep idle notifications disabled. The runtime reads this selected version when the VM starts. If changing it on a running VM, apply the configuration and deliberately stop/start the VM to run updated startup metadata.
+Leave the version empty to keep idle notifications disabled. The runtime reads the selected version and timeout when the VM starts. If changing the webhook version or timeout on a running VM, apply the configuration and deliberately stop/start the VM to run updated startup metadata.
 
 ## Activation and DNS Handoff
 
