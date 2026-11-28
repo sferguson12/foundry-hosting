@@ -1,5 +1,7 @@
 # Foundry VTT — Self-Hosted GCP Infrastructure
 
+[Getting started](GETTING-STARTED.md)
+
 ## Overview
 
 Host Foundry Virtual Tabletop on Google Cloud Platform (GCP), running the server only when needed to minimize costs while preserving persistent game data, secure access, and standard Foundry compatibility.
@@ -34,17 +36,17 @@ See [deployment preconditions](docs/design.md#deployment-preconditions) for the 
 
 ## Infrastructure
 
-| Property | Configuration |
-|---|---|
-| Region | `GCP_REGION` (template: `us-central1`) |
-| Machine type | `GCP_MACHINE_TYPE` (template: `e2-custom-2-4096`) |
-| CPU | 2 full vCPUs with the template machine type |
-| Memory | 4 GiB |
-| OS | Debian 13 |
-| Boot disk | 15 GiB standard Persistent Disk (`pd-standard`) |
-| Public IP | Ephemeral IPv4 |
+| Property             | Configuration                                             |
+| -------------------- | --------------------------------------------------------- |
+| Region               | `GCP_REGION` (template: `us-central1`)                    |
+| Machine type         | `GCP_MACHINE_TYPE` (template: `e2-custom-2-4096`)         |
+| CPU                  | 2 full vCPUs with the template machine type               |
+| Memory               | 4 GiB                                                     |
+| OS                   | Debian 13                                                 |
+| Boot disk            | 15 GiB standard Persistent Disk (`pd-standard`)           |
+| Public IP            | Ephemeral IPv4                                            |
 | Network Service Tier | Standard (`STANDARD`) for the VM's public IPv4 connection |
-| Operating model | On demand |
+| Operating model      | On demand                                                 |
 
 The VM remains stopped when not in use. Compute and ephemeral public IP charges apply while running; persistent storage remains billable while stopped.
 
@@ -74,10 +76,10 @@ All `example.com` names in this document are placeholders. Implementations must 
 
 Provision the managed zone and hosting infrastructure before delegation. Output the assigned Cloud DNS nameservers so the deployment operator can manually configure the subdomain's NS records at the parent DNS provider afterward. Public DNS and HTTPS validation follow delegation and propagation; activate public certificate issuance at that stage.
 
-| Hostname | Purpose |
-|---|---|
-| `vtt.example.com` | Permanent player entry URL |
-| `game.vtt.example.com` | Direct Foundry endpoint |
+| Hostname               | Purpose                    |
+| ---------------------- | -------------------------- |
+| `vtt.example.com`      | Permanent player entry URL |
+| `game.vtt.example.com` | Direct Foundry endpoint    |
 
 ### VM DNS
 
@@ -144,32 +146,32 @@ The schedule's attachment does not verify that snapshots are being created or th
 
 Illustrative `us-central1` on-demand rates in USD for the template `e2-custom-2-4096` sizing, based on November 2026 planning assumptions. Verify actual rates for the configured region and machine type before deployment.
 
-| Fixed resource | Monthly | Annual |
-|---|---:|---:|
-| 15 GiB standard Persistent Disk | $0.60 | $7.20 |
-| Cloud DNS managed zone | $0.20 | $2.40 |
-| **Total** | **$0.80** | **$9.60** |
+| Fixed resource                  |   Monthly |    Annual |
+| ------------------------------- | --------: | --------: |
+| 15 GiB standard Persistent Disk |     $0.60 |     $7.20 |
+| Cloud DNS managed zone          |     $0.20 |     $2.40 |
+| **Total**                       | **$0.80** | **$9.60** |
 
-| Runtime resource | Hourly |
-|---|---:|
-| e2-custom-2-4096 | $0.05808 |
-| Ephemeral public IPv4 | $0.00500 |
-| **Total** | **$0.06308** |
+| Runtime resource      |       Hourly |
+| --------------------- | -----------: |
+| e2-custom-2-4096      |     $0.05808 |
+| Ephemeral public IPv4 |     $0.00500 |
+| **Total**             | **$0.06308** |
 
 ```text
 Annual Cost = $9.60 + ($0.06308 × Annual Runtime Hours)
 ```
 
 | Monthly runtime | Annual cost | Savings vs. hypothetical $100/year hosting |
-|---:|---:|---:|
-| 0 hours | $9.60 | 90.4% |
-| 5 hours | $13.38 | 86.6% |
-| 6 hours | $14.14 | 85.9% |
-| 10 hours | $17.17 | 82.8% |
-| 20 hours | $24.74 | 75.3% |
-| 40 hours | $39.88 | 60.1% |
-| 80 hours | $70.16 | 29.8% |
-| 180 hours | $145.85 | -45.9% |
+| --------------: | ----------: | -----------------------------------------: |
+|         0 hours |       $9.60 |                                      90.4% |
+|         5 hours |      $13.38 |                                      86.6% |
+|         6 hours |      $14.14 |                                      85.9% |
+|        10 hours |      $17.17 |                                      82.8% |
+|        20 hours |      $24.74 |                                      75.3% |
+|        40 hours |      $39.88 |                                      60.1% |
+|        80 hours |      $70.16 |                                      29.8% |
+|       180 hours |     $145.85 |                                     -45.9% |
 
 For intermittent usage of 6–20 hours per month, baseline infrastructure costs are approximately $14–25 per year with the template sizing.
 
@@ -183,22 +185,22 @@ Store OpenTofu state in GCS using the `gcs` backend, with state locking, bucket 
 
 ## Architectural Decisions
 
-| Decision | Rationale |
-|---|---|
-| OpenTofu | Selected tool for reproducible infrastructure provisioning |
-| GCS remote state | Keep deployment state in GCP with locking and recoverable object versions |
-| Secret Manager runtime delivery | Restrict credential access and keep secret payloads out of infrastructure state; target free-tier usage |
-| Compute Engine rather than Cloud Run for Foundry | Conventional persistent filesystem semantics and no Cloud Run request-duration limit on WebSockets |
-| On-demand VM | Low runtime cost for intermittent use |
-| Environment-configured machine type | Template uses two full vCPUs and 4 GiB RAM; sizing and cost changes remain explicit |
-| Standard HDD, 15 GiB | Low fixed cost; expand or upgrade as needed |
-| Docker and Felddy image | Simplified runtime dependency management |
-| Ephemeral IP | Avoid idle static IP charges |
-| Standard Tier VM networking | Select cost-oriented internet routing explicitly and avoid the Premium Tier default |
-| Delegated Cloud DNS zone | Automated DNS updates without migrating the parent domain |
-| Caddy | Automatic HTTPS and WebSocket proxying |
-| Manual startup | The administrator starts the VM through GCP Console or the CLI |
-| Incremental implementation | Validate basic hosting before introducing automation |
+| Decision                                         | Rationale                                                                                               |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| OpenTofu                                         | Selected tool for reproducible infrastructure provisioning                                              |
+| GCS remote state                                 | Keep deployment state in GCP with locking and recoverable object versions                               |
+| Secret Manager runtime delivery                  | Restrict credential access and keep secret payloads out of infrastructure state; target free-tier usage |
+| Compute Engine rather than Cloud Run for Foundry | Conventional persistent filesystem semantics and no Cloud Run request-duration limit on WebSockets      |
+| On-demand VM                                     | Low runtime cost for intermittent use                                                                   |
+| Environment-configured machine type              | Template uses two full vCPUs and 4 GiB RAM; sizing and cost changes remain explicit                     |
+| Standard HDD, 15 GiB                             | Low fixed cost; expand or upgrade as needed                                                             |
+| Docker and Felddy image                          | Simplified runtime dependency management                                                                |
+| Ephemeral IP                                     | Avoid idle static IP charges                                                                            |
+| Standard Tier VM networking                      | Select cost-oriented internet routing explicitly and avoid the Premium Tier default                     |
+| Delegated Cloud DNS zone                         | Automated DNS updates without migrating the parent domain                                               |
+| Caddy                                            | Automatic HTTPS and WebSocket proxying                                                                  |
+| Manual startup                                   | The administrator starts the VM through GCP Console or the CLI                                          |
+| Incremental implementation                       | Validate basic hosting before introducing automation                                                    |
 
 ## Outstanding Validation
 
