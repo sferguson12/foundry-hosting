@@ -60,13 +60,13 @@ variable "foundry_secret_version" {
 }
 
 variable "idle_discord_webhook_secret_version" {
-  description = "Explicit Secret Manager version containing the Discord webhook URL; empty disables idle notifications."
+  description = "Explicit Secret Manager version containing the Discord webhook URL; empty disables Discord notifications."
   type        = string
   default     = ""
 
   validation {
     condition     = var.idle_discord_webhook_secret_version == "" || can(regex("^[1-9][0-9]*$", var.idle_discord_webhook_secret_version))
-    error_message = "Use an explicit positive Discord webhook secret version number, or leave empty to disable idle notifications."
+    error_message = "Use an explicit positive Discord webhook secret version number, or leave empty to disable Discord notifications."
   }
 }
 
@@ -78,6 +78,39 @@ variable "idle_timeout_minutes" {
   validation {
     condition     = var.idle_timeout_minutes >= 1 && var.idle_timeout_minutes <= 1440 && floor(var.idle_timeout_minutes) == var.idle_timeout_minutes
     error_message = "Set the idle timeout to a whole number of minutes from 1 to 1440."
+  }
+}
+
+variable "monitor_disk_threshold_percent" {
+  description = "Used filesystem percentage that opens a disk alert; defaults to 80 percent."
+  type        = number
+  default     = 80
+
+  validation {
+    condition     = var.monitor_disk_threshold_percent >= 1 && var.monitor_disk_threshold_percent <= 100 && floor(var.monitor_disk_threshold_percent) == var.monitor_disk_threshold_percent
+    error_message = "Set the disk alert threshold to a whole percentage from 1 to 100."
+  }
+}
+
+variable "monitor_cpu_threshold_percent" {
+  description = "Host CPU utilization percentage that opens a CPU alert; defaults to 85 percent."
+  type        = number
+  default     = 85
+
+  validation {
+    condition     = var.monitor_cpu_threshold_percent >= 1 && var.monitor_cpu_threshold_percent <= 100 && floor(var.monitor_cpu_threshold_percent) == var.monitor_cpu_threshold_percent
+    error_message = "Set the CPU alert threshold to a whole percentage from 1 to 100."
+  }
+}
+
+variable "monitor_network_threshold_mbps" {
+  description = "Incoming or outgoing network throughput in decimal megabits per second that opens an alert; defaults to 50 Mbps."
+  type        = number
+  default     = 50
+
+  validation {
+    condition     = var.monitor_network_threshold_mbps >= 1 && var.monitor_network_threshold_mbps <= 100000 && floor(var.monitor_network_threshold_mbps) == var.monitor_network_threshold_mbps
+    error_message = "Set the network alert threshold to a whole number of Mbps from 1 to 100000."
   }
 }
 

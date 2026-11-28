@@ -1,12 +1,15 @@
 # Foundry VTT — Self-Hosted GCP Infrastructure
 
+> [!CAUTION]
+> **You are responsible for all hosting and cloud costs incurred while using this software.** Costs can be substantial or unexpected. This software is provided **as-is**, with no express or implied warranty. The author is not responsible or liable for hosting charges, including unexpectedly large bills, or other costs arising from its use.
+
 [Getting started](GETTING-STARTED.md)
 
 ## Overview
 
 Host Foundry Virtual Tabletop on Google Cloud Platform (GCP), running the server only when needed to minimize costs while preserving persistent game data, secure access, and standard Foundry compatibility.
 
-The administrator starts and stops the VM through GCP Console or the CLI. Players request startup from the administrator. The optional idle monitor posts a Discord alert after the configured timeout (30 minutes by default) without detected connections; it does not shut down the VM.
+The administrator starts and stops the VM through GCP Console or the CLI. Players request startup from the administrator. The optional local monitor posts Discord alerts for idle periods and disk, CPU, or network thresholds; it does not shut down the VM.
 
 ## Project Documentation
 
@@ -122,7 +125,7 @@ Browser-based startup has been abandoned. If manual startup becomes inconvenient
 
 ### Phase 2 — Idle Notification
 
-The local Node.js idle monitor described in the [idle notification implementation](docs/idle-notification.md) checks established connections to Foundry and SSH once per minute, then posts one Discord notification after the configured idle timeout (30 minutes by default) without a connection. Set `IDLE_TIMEOUT_MINUTES` to a whole number from 1 to 1440. It leaves Foundry and the VM running. A new alert is eligible only after activity resumes and a later idle period begins. Leave `IDLE_DISCORD_WEBHOOK_SECRET_VERSION` empty to disable it.
+The local Node.js monitor described in the [VM monitoring implementation](docs/idle-notification.md) checks idle connections and disk, CPU, and network use once per minute. It posts one Discord message when a resource crosses its configured threshold and one when it clears. Defaults are 80% disk, 85% CPU, and 50 Mbps in either network direction. The same webhook supports idle alerts; leave `IDLE_DISCORD_WEBHOOK_SECRET_VERSION` empty to disable Discord notifications.
 
 The connection check is intentionally a coarse signal: idle browser tabs and SSH shells delay the alert, while brief requests between polls may not reset the timer. The webhook URL is stored in a separate Secret Manager secret.
 

@@ -59,6 +59,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+StateDirectory=foundry-monitor
+StateDirectoryMode=0700
 ExecStart=/usr/bin/node /opt/foundry/runtime.mjs monitor
 Restart=on-failure
 RestartSec=30

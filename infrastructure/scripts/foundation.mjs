@@ -215,6 +215,9 @@ async function main() {
     TF_VAR_foundry_secret_version: config.foundrySecretVersion,
     TF_VAR_idle_discord_webhook_secret_version: config.idleDiscordWebhookSecretVersion,
     TF_VAR_idle_timeout_minutes: String(config.idleTimeoutMinutes),
+    TF_VAR_monitor_disk_threshold_percent: String(config.monitorDiskThresholdPercent),
+    TF_VAR_monitor_cpu_threshold_percent: String(config.monitorCpuThresholdPercent),
+    TF_VAR_monitor_network_threshold_mbps: String(config.monitorNetworkThresholdMbps),
     TF_IN_AUTOMATION: "true",
     TF_LOG: "OFF",
   };
@@ -352,7 +355,7 @@ async function main() {
             binding.members?.includes(`serviceAccount:${hosting.vm_account}`),
         )
       ) {
-        throw new Error("The idle notification secret access grant is missing.");
+        throw new Error("The Discord notification secret access grant is missing.");
       }
       const zone = cloudJson(["dns", "managed-zones", "describe", hosting.dns_zone, projectFlag]);
       if (zone.dnsName !== `vtt.${config.baseDomain}.`)

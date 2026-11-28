@@ -1,43 +1,38 @@
-# Idle Notification Implementation
+# VM Monitoring and Discord Alerts
 
-This is the minimum viable Phase 2 implementation. It adds a local monitor to the existing Node.js and systemd runtime and posts an idle alert to the administrator's already-created Discord webhook. It never shuts down Foundry or the VM.
+The local Node.js monitor reports Foundry idle periods and VM resource threshold changes to the administrator's Discord webhook. It runs on the VM and does not create Cloud Monitoring metrics, alert policies, or an Ops Agent dependency. It never shuts down Foundry or the VM.
 
-## Behavior
+## Resource Alerts
 
-- After `foundry.service` is ready, start one `idle-monitor.service` running the existing Node.js runtime in monitor mode.
-- Once per minute, check for established TCP connections to Foundry port `30000` in the Foundry container network namespace and SSH port `22` on the host. Either connection counts as activity and resets the in-memory idle timer.
-- Treat any socket-inspection error as activity. A failed check must not trigger an alert.
-- After the configured timeout without a connection, send one Discord message stating the configured idle duration and that Foundry is still running.
-- On a successful post, suppress further alerts until a connection is observed. If posting fails, log its status without exposing the webhook URL and try again on the next one-minute poll.
-- Keep the VM running regardless of activity or delivery outcome. The administrator continues to stop it manually.
+The monitor checks once per minute:
 
-Set `IDLE_TIMEOUT_MINUTES` in the local `.env` file to a whole number from 1 to 1440; it defaults to 30. The poll interval remains one minute. The monitor keeps only the timer and whether it has successfully sent the alert in memory. Restarting the service or VM starts a fresh idle interval and can cause a duplicate alert during one long idle stretch.
+| Resource    | Measurement                                                                  | Default threshold |
+| ----------- | ---------------------------------------------------------------------------- | ----------------: |
+| Disk        | Percent used on the VM root filesystem, which also holds `/opt/foundry/data` |               80% |
+| CPU         | Host CPU utilization averaged over the preceding poll interval               |               85% |
+| Network in  | Incoming throughput on the default network interface                         |           50 Mbps |
+| Network out | Outgoing throughput on the default network interface                         |           50 Mbps |
+
+Set `MONITOR_DISK_THRESHOLD_PERCENT` and `MONITOR_CPU_THRESHOLD_PERCENT` to whole percentages from 1 to 100. Set `MONITOR_NETWORK_THRESHOLD_MBPS` to a whole decimal megabit-per-second value from 1 to 100000; that threshold applies independently to incoming and outgoing traffic. A metric is over threshold when it is strictly greater than its configured value and clears at or below the threshold.
+
+Each metric sends one Discord alert when it crosses above its threshold and one recovery message when it clears. Multiple transitions detected in one poll are combined in one Discord post. Failed posts retry on the next poll. Alert states are kept under `/var/lib/foundry-monitor` across service and VM restarts, so an ongoing condition does not generate another crossing alert after a reboot. CPU and network rates need two samples, so their first reading after a monitor start establishes a baseline.
+
+## Idle Alert
+
+Once per minute, the monitor checks for established TCP connections to Foundry port `30000` in the Foundry container network namespace and SSH port `22` on the host. Either connection counts as activity and resets the idle timer. After the configured timeout without a connection, it posts one Discord notification and leaves Foundry and the VM running.
+
+Set `IDLE_TIMEOUT_MINUTES` to a whole number from 1 to 1440; it defaults to 30. Restarting the service or VM starts a fresh idle interval. Socket-inspection errors count as activity, so a failed check cannot trigger an idle alert.
 
 ## Webhook Secret
 
-Use the Discord incoming webhook already created by the administrator. Store its full URL as the payload of a separate Secret Manager secret. Do not place it in `.env`, VM metadata, source code, OpenTofu state, or logs. Populate the secret version through the GCP console, and configure its numeric version as non-secret runtime configuration.
+Use the existing `foundry-idle-discord-webhook` Secret Manager secret for both idle and resource notifications. Store its full URL as a secret version, and set its numeric version as `IDLE_DISCORD_WEBHOOK_SECRET_VERSION` in the local `.env`. Leave that setting empty to disable all Discord notifications. The secret payload stays outside `.env`, VM metadata, OpenTofu state, source files, and logs.
 
-Add the secret container and a secret-level `roles/secretmanager.secretAccessor` grant for the existing VM service account to the OpenTofu hosting configuration. At monitor startup, retrieve the selected version through the VM's attached identity and keep the URL in memory. Use Node.js's built-in `fetch` to POST a JSON Discord message with mentions disabled. Do not add a bot, inbound firewall rule, extra VM permission, or new runtime package.
+At startup, the monitor retrieves the selected version through the VM's attached identity and keeps the URL in memory. The webhook secret container and narrow secret-level access grant are managed by OpenTofu. The additional secret version may incur a small Secret Manager charge if the billing account exceeds its shared free allowance. Discord delivery uses outbound HTTPS, which is already available to the VM.
 
-The monitor needs outbound HTTPS, already available to the VM. Discord posts to the selected channel; phone and desktop push behavior depends on the user's Discord notification settings. The additional secret version may incur a small Secret Manager charge if the billing account exceeds its shared free allowance.
+## Implementation and Operations
 
-## Implementation Components
+The monitor logic is in `infrastructure/runtime/runtime.mjs`; the startup script enables `idle-monitor.service` after `foundry.service` and provides its persistent state directory. Runtime configuration contains only the numeric webhook version and alert thresholds. No monitoring agent or added VM permission is required.
 
-The monitor logic is in `infrastructure/runtime/runtime.mjs`. The startup script installs and enables `idle-monitor.service` after `foundry.service`. OpenTofu provisions a separate webhook secret and narrow IAM grant. Runtime configuration contains only its numeric version; the webhook payload stays outside OpenTofu. See [Hosting Infrastructure](hosting-infrastructure.md) for secret population and [Hosting Runtime](hosting-runtime.md) for service operation.
+Use the hosting commands to review and apply configuration changes. Startup metadata updates on a running VM do not run immediately; apply the change, then deliberately stop and start the VM so it boots with the new monitor configuration. The monitor runs only while the VM is running. Local checks and deployed alert delivery must be verified separately.
 
-No Foundry API integration, event database, persistent idle state, repeated reminders, multi-channel delivery, automatic shutdown, or pre-shutdown backup hook is included.
-
-## Trade-offs
-
-- An open Foundry browser connection or SSH session suppresses the alert even if the user is otherwise idle. Brief requests that begin and end between polls may be missed.
-- GCP Console activity is not visible to this local monitor.
-- A failed Discord request is retried each minute until it succeeds or activity resumes. There is no alternate notification channel.
-- A monitor restart resets the idle period and its sent state, favoring simplicity over durable deduplication.
-
-## Minimum Validation
-
-- A Foundry browser session and an SSH session each reset the idle timer.
-- Socket-inspection errors do not cause an alert.
-- After the threshold, the Discord channel receives one message while Foundry and the VM remain running.
-- A failed webhook post is retried on the next poll without exposing the URL; success suppresses further messages until activity resumes.
-- VM and monitor restarts do not change Foundry data, and both start a new idle interval.
+The connection-based idle signal is coarse: open browser tabs and SSH shells delay an idle alert, brief requests between polls may be missed, and GCP Console actions are not visible. Disk, CPU, and network sampling errors retain the previous alert state rather than generating a false recovery message. Discord and network availability affect delivery, but never stop the VM.

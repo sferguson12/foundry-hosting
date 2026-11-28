@@ -12,6 +12,9 @@ export function parseConfiguration(text) {
   const foundrySecretVersion = values.FOUNDRY_SECRET_VERSION || "";
   const idleDiscordWebhookSecretVersion = values.IDLE_DISCORD_WEBHOOK_SECRET_VERSION || "";
   const idleTimeoutMinutes = values.IDLE_TIMEOUT_MINUTES || "30";
+  const monitorDiskThresholdPercent = values.MONITOR_DISK_THRESHOLD_PERCENT || "80";
+  const monitorCpuThresholdPercent = values.MONITOR_CPU_THRESHOLD_PERCENT || "85";
+  const monitorNetworkThresholdMbps = values.MONITOR_NETWORK_THRESHOLD_MBPS || "50";
   if (!projectId || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId)) {
     throw new Error("Set GCP_PROJECT_ID to a valid GCP project ID in .env.");
   }
@@ -41,11 +44,25 @@ export function parseConfiguration(text) {
   }
   if (idleDiscordWebhookSecretVersion && !/^[1-9][0-9]*$/.test(idleDiscordWebhookSecretVersion)) {
     throw new Error(
-      "IDLE_DISCORD_WEBHOOK_SECRET_VERSION must be an explicit positive version number, or empty to disable idle notifications.",
+      "IDLE_DISCORD_WEBHOOK_SECRET_VERSION must be an explicit positive version number, or empty to disable Discord notifications.",
     );
   }
   if (!/^[1-9][0-9]*$/.test(idleTimeoutMinutes) || Number(idleTimeoutMinutes) > 1440) {
     throw new Error("IDLE_TIMEOUT_MINUTES must be a whole number from 1 to 1440.");
+  }
+  for (const [name, value] of [
+    ["MONITOR_DISK_THRESHOLD_PERCENT", monitorDiskThresholdPercent],
+    ["MONITOR_CPU_THRESHOLD_PERCENT", monitorCpuThresholdPercent],
+  ]) {
+    if (!/^(?:[1-9]|[1-9][0-9]|100)$/.test(value)) {
+      throw new Error(`${name} must be a whole number from 1 to 100.`);
+    }
+  }
+  if (
+    !/^[1-9][0-9]*$/.test(monitorNetworkThresholdMbps) ||
+    Number(monitorNetworkThresholdMbps) > 100000
+  ) {
+    throw new Error("MONITOR_NETWORK_THRESHOLD_MBPS must be a whole number from 1 to 100000.");
   }
   return {
     projectId,
@@ -57,6 +74,9 @@ export function parseConfiguration(text) {
     foundrySecretVersion,
     idleDiscordWebhookSecretVersion,
     idleTimeoutMinutes: Number(idleTimeoutMinutes),
+    monitorDiskThresholdPercent: Number(monitorDiskThresholdPercent),
+    monitorCpuThresholdPercent: Number(monitorCpuThresholdPercent),
+    monitorNetworkThresholdMbps: Number(monitorNetworkThresholdMbps),
   };
 }
 

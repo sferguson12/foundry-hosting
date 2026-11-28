@@ -20,8 +20,11 @@ Copy [.env.example](../.env.example) to a repository-root `.env` file and config
 | `FOUNDRY_IMAGE_TAG`                   | Exact three-part Felddy Foundry 14 image tag; floating tags are rejected                                              |
 | `FOUNDRY_VERSION`                     | Exact two-part Foundry 14 application release supplied to the container                                               |
 | `FOUNDRY_SECRET_VERSION`              | Numeric Secret Manager version to activate the runtime; empty keeps the VM stopped                                    |
-| `IDLE_DISCORD_WEBHOOK_SECRET_VERSION` | Numeric Secret Manager version containing the Discord webhook URL; empty disables idle notifications                  |
+| `IDLE_DISCORD_WEBHOOK_SECRET_VERSION` | Numeric Secret Manager version containing the Discord webhook URL; empty disables Discord notifications               |
 | `IDLE_TIMEOUT_MINUTES`                | Whole-minute idle duration before a Discord notification; 1–1440, default 30                                          |
+| `MONITOR_DISK_THRESHOLD_PERCENT`      | Root filesystem use threshold; 1–100, default 80 percent                                                              |
+| `MONITOR_CPU_THRESHOLD_PERCENT`       | Host CPU use threshold; 1–100, default 85 percent                                                                     |
+| `MONITOR_NETWORK_THRESHOLD_MBPS`      | Incoming or outgoing throughput threshold; 1–100000, default 50 Mbps                                                  |
 
 Scripts read `.env` directly using Node.js's dotenv parser. They do not execute its contents, load `.env.local`, or change the CLI's default project. Keep actual project and domain settings local.
 

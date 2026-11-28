@@ -323,16 +323,172 @@ export function hasActiveConnections() {
   );
 }
 
+export function parseCpuCounters(text) {
+  const fields = text.trim().split(/\s+/);
+  if (fields[0] !== "cpu" || fields.length < 5) throw new Error("CPU counters are unavailable.");
+  const counters = fields.slice(1).map(Number);
+  if (counters.some((value) => !Number.isFinite(value) || value < 0))
+    throw new Error("CPU counters are invalid.");
+  return {
+    total: counters.slice(0, 8).reduce((sum, value) => sum + value, 0),
+    idle: counters[3] + (counters[4] ?? 0),
+  };
+}
+
+export function cpuUtilization(previous, current) {
+  const total = current.total - previous.total;
+  const idle = current.idle - previous.idle;
+  if (total <= 0 || idle < 0 || idle > total) throw new Error("CPU counter interval is invalid.");
+  return ((total - idle) / total) * 100;
+}
+
+export function defaultNetworkInterface(routeText) {
+  const routes = routeText
+    .trim()
+    .split(/\r?\n/)
+    .slice(1)
+    .map((line) => line.trim().split(/\s+/))
+    .filter((fields) => fields[1] === "00000000" && (Number.parseInt(fields[3], 16) & 1) !== 0)
+    .sort((left, right) => Number(left[6]) - Number(right[6]));
+  if (!routes[0]?.[0]) throw new Error("Default network interface is unavailable.");
+  return routes[0][0];
+}
+
+export function parseNetworkCounters(text, interfaceName) {
+  const line = text
+    .split(/\r?\n/)
+    .find((entry) => entry.trimStart().startsWith(`${interfaceName}:`));
+  if (!line) throw new Error("Default network interface counters are unavailable.");
+  const counters = line
+    .slice(line.indexOf(":") + 1)
+    .trim()
+    .split(/\s+/)
+    .map(Number);
+  if (counters.length < 9 || counters.some((value) => !Number.isFinite(value) || value < 0))
+    throw new Error("Network counters are invalid.");
+  return { received: counters[0], sent: counters[8] };
+}
+
+export function thresholdTransitions(state, readings, thresholds) {
+  const labels = {
+    disk: { name: "Disk usage", unit: "%" },
+    cpu: { name: "CPU utilization", unit: "%" },
+    networkReceived: { name: "Incoming network throughput", unit: "Mbps" },
+    networkSent: { name: "Outgoing network throughput", unit: "Mbps" },
+  };
+  const events = [];
+  for (const [key, value] of Object.entries(readings)) {
+    if (!Number.isFinite(value) || !labels[key]) continue;
+    const threshold = thresholds[key];
+    const overThreshold = value > threshold;
+    if (Boolean(state[key]) === overThreshold) continue;
+    const { name, unit } = labels[key];
+    events.push({
+      key,
+      overThreshold,
+      message: overThreshold
+        ? `⚠️ ${name} crossed its threshold: ${value.toFixed(1)} ${unit} (limit ${threshold} ${unit}).`
+        : `✅ ${name} cleared: ${value.toFixed(1)} ${unit} (limit ${threshold} ${unit}).`,
+    });
+  }
+  return events;
+}
+
+async function sendDiscordMessage(webhookUrl, content) {
+  let response;
+  try {
+    response = await fetch(webhookUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    console.error("Discord notification request failed; retrying on the next poll.");
+    return false;
+  }
+  if (!response.ok) {
+    console.error(
+      `Discord notification returned HTTP ${response.status}; retrying on the next poll.`,
+    );
+    return false;
+  }
+  return true;
+}
+
+async function loadThresholdState(path) {
+  try {
+    const value = JSON.parse(await readFile(path, "utf8"));
+    return Object.fromEntries(
+      ["disk", "cpu", "networkReceived", "networkSent"].map((key) => [key, value[key] === true]),
+    );
+  } catch (error) {
+    if (error.code !== "ENOENT")
+      console.error("Monitor alert state could not be read; starting fresh.");
+    return { disk: false, cpu: false, networkReceived: false, networkSent: false };
+  }
+}
+
+async function saveThresholdState(path, state) {
+  const temporaryPath = `${path}.new`;
+  await writeFile(temporaryPath, JSON.stringify(state), { mode: 0o600 });
+  await chmod(temporaryPath, 0o600);
+  await rename(temporaryPath, path);
+}
+
+async function readResourceMetrics(previousCpu, previousNetwork, elapsedSeconds) {
+  const metrics = {};
+  try {
+    const filesystem = await statfs("/");
+    metrics.disk = ((filesystem.blocks - filesystem.bfree) / filesystem.blocks) * 100;
+  } catch {
+    console.error("Disk usage check failed; retaining the previous alert state.");
+  }
+
+  let nextCpu = previousCpu;
+  try {
+    const current = parseCpuCounters(
+      await readFile("/proc/stat", "utf8").then((text) => text.split(/\r?\n/, 1)[0]),
+    );
+    if (previousCpu) metrics.cpu = cpuUtilization(previousCpu, current);
+    nextCpu = current;
+  } catch {
+    console.error("CPU usage check failed; retaining the previous alert state.");
+  }
+
+  let nextNetwork = previousNetwork;
+  try {
+    const [routeText, networkText] = await Promise.all([
+      readFile("/proc/net/route", "utf8"),
+      readFile("/proc/net/dev", "utf8"),
+    ]);
+    const interfaceName = defaultNetworkInterface(routeText);
+    const current = parseNetworkCounters(networkText, interfaceName);
+    if (previousNetwork && previousNetwork.interfaceName === interfaceName) {
+      const received = current.received - previousNetwork.received;
+      const sent = current.sent - previousNetwork.sent;
+      if (received >= 0 && sent >= 0 && elapsedSeconds > 0) {
+        metrics.networkReceived = (received * 8) / elapsedSeconds / 1_000_000;
+        metrics.networkSent = (sent * 8) / elapsedSeconds / 1_000_000;
+      }
+    }
+    nextNetwork = { ...current, interfaceName };
+  } catch {
+    console.error("Network usage check failed; retaining the previous alert state.");
+  }
+  return { metrics, nextCpu, nextNetwork };
+}
+
 async function monitor(config) {
   if (!/^[1-9][0-9]*$/.test(config.idleWebhookSecretVersion ?? "")) {
-    console.log("Idle notifications are disabled; no webhook secret version is selected.");
+    console.log("Discord monitoring alerts are disabled; no webhook secret version is selected.");
     return;
   }
   const token = JSON.parse(await metadata("instance/service-accounts/default/token")).access_token;
   const secretUrl = `https://secretmanager.googleapis.com/v1/projects/${config.projectId}/secrets/${config.idleWebhookSecretId}/versions/${config.idleWebhookSecretVersion}:access`;
   const secret = await api(secretUrl, token);
   const webhookUrl = decodeDiscordWebhook(secret.payload);
-  console.log("Idle notification webhook loaded.");
+  console.log("Discord monitoring webhook loaded.");
 
   const idleTimeoutMinutes = config.idleTimeoutMinutes ?? 30;
   if (
@@ -344,10 +500,51 @@ async function monitor(config) {
   }
   const pollIntervalMs = 60_000;
   const idleThresholdMs = idleTimeoutMinutes * 60_000;
+  const thresholds = {
+    disk: config.monitorDiskThresholdPercent ?? 80,
+    cpu: config.monitorCpuThresholdPercent ?? 85,
+    networkReceived: config.monitorNetworkThresholdMbps ?? 50,
+    networkSent: config.monitorNetworkThresholdMbps ?? 50,
+  };
+  for (const [name, value] of Object.entries(thresholds)) {
+    if (!Number.isFinite(value) || value <= 0)
+      throw new Error(`Monitor threshold ${name} must be a positive number.`);
+  }
+  const statePath = `${process.env.STATE_DIRECTORY ?? "/var/lib/foundry-monitor"}/threshold-state.json`;
+  const thresholdState = await loadThresholdState(statePath);
   let lastActivityAt = Date.now();
   let notificationSent = false;
+  let previousCpu = null;
+  let previousNetwork = null;
+  let previousPollAt = Date.now();
   while (true) {
     await delay(pollIntervalMs);
+    const now = Date.now();
+    const { metrics, nextCpu, nextNetwork } = await readResourceMetrics(
+      previousCpu,
+      previousNetwork,
+      (now - previousPollAt) / 1000,
+    );
+    previousCpu = nextCpu;
+    previousNetwork = nextNetwork;
+    previousPollAt = now;
+    const events = thresholdTransitions(thresholdState, metrics, thresholds);
+    if (
+      events.length &&
+      (await sendDiscordMessage(webhookUrl, events.map((event) => event.message).join("\n")))
+    ) {
+      const previousState = { ...thresholdState };
+      for (const event of events) thresholdState[event.key] = event.overThreshold;
+      try {
+        await saveThresholdState(statePath, thresholdState);
+      } catch {
+        Object.assign(thresholdState, previousState);
+        console.error(
+          "Monitor alert state could not be saved; a later restart might repeat an alert.",
+        );
+      }
+    }
+
     let active;
     try {
       active = hasActiveConnections();
@@ -363,27 +560,8 @@ async function monitor(config) {
     }
     if (notificationSent || Date.now() - lastActivityAt < idleThresholdMs) continue;
 
-    let response;
-    try {
-      response = await fetch(webhookUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          content: `Foundry has been idle for ${idleTimeoutMinutes} minute${idleTimeoutMinutes === 1 ? "" : "s"} and is still running.`,
-          allowed_mentions: { parse: [] },
-        }),
-        signal: AbortSignal.timeout(10_000),
-      });
-    } catch {
-      console.error("Discord idle notification request failed; retrying on the next poll.");
-      continue;
-    }
-    if (!response.ok) {
-      console.error(
-        `Discord idle notification returned HTTP ${response.status}; retrying on the next poll.`,
-      );
-      continue;
-    }
+    const content = `Foundry has been idle for ${idleTimeoutMinutes} minute${idleTimeoutMinutes === 1 ? "" : "s"} and is still running.`;
+    if (!(await sendDiscordMessage(webhookUrl, content))) continue;
     notificationSent = true;
     console.log("Discord idle notification sent; the VM remains running.");
   }
