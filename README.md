@@ -114,6 +114,7 @@ npm run infra:stop
 ```
 
 Players can access the game only while the VM is running and Foundry is ready.
+The observed cold-start time is adequate for this on-demand operating model.
 
 Browser-based startup has been abandoned. If manual startup becomes inconvenient, a shared-password startup page may be reconsidered; it is outside the current scope. Players do not need Google accounts to join Foundry.
 
@@ -125,7 +126,9 @@ The connection check is intentionally a coarse signal: idle browser tabs and SSH
 
 ## Backup and Recovery
 
-Persistent Disk preserves data across VM shutdowns and container replacement, but is not a backup. Store independent backups, potentially in Cloud Storage. Ensure database consistency before copying Foundry data. Backup schedule, retention and recovery procedures remain to be defined.
+Persistent Disk preserves data across VM shutdowns and container replacement, but is not a backup. OpenTofu attaches a native Compute Engine snapshot schedule to the complete boot disk: every Sunday in the 09:00–09:59 UTC window, with 90-day retention and snapshot storage in `GCP_REGION`. The schedule works while the VM is stopped. If it runs while Foundry is active, snapshots are crash-consistent and may omit pending application writes; stop Foundry or the VM before the snapshot window for a clean backup. See the [snapshot backups implementation](docs/snapshot-backups.md) for deployment and recovery instructions.
+
+The schedule's attachment does not verify that snapshots are being created or that recovery works. Check for a `READY` snapshot after the first scheduled window and test restoring one to a separate disk before relying on backups for production game data. Snapshot storage is billed separately from the source disk.
 
 ## Migration from The Forge
 
@@ -199,7 +202,7 @@ Store OpenTofu state in GCS using the `gcs` backend, with state locking, bucket 
 
 ## Outstanding Validation
 
-- Actual cold-start duration, CPU performance, HDD performance and disk consumption.
+- CPU performance, HDD performance and disk consumption.
 - DNS propagation and HTTPS readiness following IP changes.
 - Explicit Standard Tier configuration and deployed VM network tier; game latency and connection reliability with Standard Tier routing.
 - Reliable idle detection and graceful shutdown.
