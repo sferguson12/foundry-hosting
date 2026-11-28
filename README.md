@@ -4,7 +4,7 @@
 
 Host Foundry Virtual Tabletop on Google Cloud Platform (GCP), running the server only when needed to minimize costs while preserving persistent game data, secure access, and standard Foundry compatibility.
 
-Implementation is incremental: manual VM lifecycle, authenticated browser-based startup, and automatic idle shutdown.
+The administrator starts and stops the VM through GCP Console or the CLI. Players request startup from the administrator. Automatic idle shutdown remains a future enhancement.
 
 ## Project Documentation
 
@@ -15,6 +15,7 @@ Implementation is incremental: manual VM lifecycle, authenticated browser-based 
 - [Hosting infrastructure implementation](docs/hosting-infrastructure.md): provisioning commands, resource protections, and console secret-entry instructions.
 - [Hosting runtime implementation](docs/hosting-runtime.md): secret retrieval, ordered startup, DNS updates, and HTTPS activation.
 - [Snapshot backups implementation](docs/snapshot-backups.md): weekly Sunday disk backups, 90-day retention, and verification.
+- [Foundry version upgrades](docs/foundry-upgrades.md): release selection, consistent backups, deployment, acceptance checks, and rollback.
 
 Independent implementations will have separate documentation under `docs/`.
 
@@ -77,7 +78,7 @@ Provision the managed zone and hosting infrastructure before delegation. Output 
 | `vtt.example.com` | Permanent player entry URL |
 | `game.vtt.example.com` | Direct Foundry endpoint |
 
-### Phase 1 DNS
+### VM DNS
 
 ```mermaid
 flowchart TD
@@ -94,11 +95,7 @@ flowchart TD
 
 The delegated zone contains its automatically managed NS and SOA records, plus two A records pointing to the VM. A conventional CNAME cannot be used at the zone apex because NS and SOA records already exist there.
 
-On boot, a startup script retrieves the ephemeral public IP from the GCP metadata server and updates both A records with a 30-second TTL. A dedicated VM service account receives the required Cloud DNS permissions. Caddy supports both hostnames initially.
-
-### Phase 2 DNS
-
-The same delegation remains in place. The permanent entry hostname resolves to the public Cloud Run landing service, while the game hostname continues resolving to the VM. The VM startup script then updates only the game hostname. The exact Cloud Run custom domain mapping configuration remains to be validated.
+On boot, a startup script retrieves the ephemeral public IP from the GCP metadata server and updates both A records with a 30-second TTL. A dedicated VM service account receives the required Cloud DNS permissions. Caddy supports both hostnames.
 
 A reserved static public IPv4 address is avoided because idle address charges undermine the economics of on-demand hosting.
 
@@ -117,63 +114,9 @@ npm run infra:stop
 
 Players can access the game only while the VM is running and Foundry is ready.
 
-### Phase 2 — On-Demand Startup
+Browser-based startup has been abandoned. If manual startup becomes inconvenient, a shared-password startup page may be reconsidered; it is outside the current scope. Players do not need Google accounts to join Foundry.
 
-Deploy two lightweight Cloud Run services with request-based billing and zero minimum instances.
-
-```mermaid
-flowchart TD
-    Player[GM or player] --> Landing[Public Cloud Run landing service]
-    Landing --> Ready{Foundry ready?}
-    Ready -->|Yes| Game[Foundry VTT]
-    Ready -->|No| Offline[Offline page with Start Server button]
-    Offline --> IAP[Google Identity-Aware Proxy]
-    IAP --> Startup[Protected Cloud Run startup service]
-    Startup --> API[Compute Engine API]
-    API --> VM[Compute Engine VM]
-    VM --> DNS[Cloud DNS update]
-    VM --> Game
-    Startup --> Wait[Browser polls for readiness]
-    Wait --> Game
-    Game --> Disk[(Persistent Disk)]
-```
-
-#### Public Landing Service
-
-Accessible at `vtt.example.com` without authentication. Check VM status and Foundry readiness. Redirect immediately to the game hostname when ready; otherwise display an offline or starting page with a link to the protected startup service. The public service cannot start the VM.
-
-#### Protected Startup Service
-
-Protect the startup service with Google Identity-Aware Proxy (IAP). Its default `run.app` URL can be used without an additional custom domain.
-
-Authenticate the user through IAP, check VM status, start the VM if stopped, and display startup progress. Use browser-based polling rather than maintaining a long-running Cloud Run request. Redirect to Foundry when HTTPS and application readiness checks succeed. Startup must be idempotent and handle concurrent requests safely.
-
-Estimated cold startup is 30–90 seconds, including VM boot, Docker startup, Foundry initialization and DNS propagation. This estimate is unmeasured.
-
-#### Authentication and Authorization
-
-Initially authorize only the administrator's Google account. Additional players with Google accounts can be granted IAP access through IAM without application changes. External Google account access requires appropriate OAuth client configuration.
-
-| Capability | Unauthenticated visitor | Authorized Google account |
-|---|---|---|
-| Access landing page | Yes | Yes |
-| Check availability | Yes | Yes |
-| Reach running Foundry instance | Yes | Yes |
-| Start stopped VM | No | Yes |
-
-Foundry native authentication remains independent. Players without Google accounts can access a running game but cannot initiate startup. Players do not need direct Compute Engine permissions.
-
-#### Service Accounts
-
-| Service | Required access |
-|---|---|
-| Public landing | Read VM status (`compute.instances.get`) |
-| Protected startup | Read VM status and start VM (`compute.instances.start`) |
-| VM | Update relevant Cloud DNS records and access the selected Foundry credential secret |
-
-Use separate service accounts and least-privilege IAM grants.
-
-### Phase 3 — Automatic Shutdown
+### Phase 2 — Automatic Shutdown
 
 Introduce a lightweight local idle-monitoring service. Detect active Foundry connections and relevant administrative activity, then gracefully stop Foundry and shut down the VM after a configurable idle period. A 30-minute threshold is proposed, not finalized. Perform configured backup operations before shutdown if applicable.
 
@@ -235,13 +178,13 @@ Annual Cost = $9.60 + ($0.06308 × Annual Runtime Hours)
 | 80 hours | $70.16 | 29.8% |
 | 180 hours | $145.85 | -45.9% |
 
-For intermittent usage of 6–20 hours per month, baseline infrastructure costs are approximately $14–25 per year with the template sizing. Cloud Run and standard IAP are expected to introduce no material additional cost at this usage level, assuming free-tier eligibility and no additional paid domain-mapping infrastructure.
+For intermittent usage of 6–20 hours per month, baseline infrastructure costs are approximately $14–25 per year with the template sizing.
 
 Secret Manager is expected to fit within its billing-account-wide free allowance at this usage; retained secret versions and other projects can affect charges. See the [credential cost assumptions](docs/design.md#configuration-and-credential-delivery). Estimates exclude paid Secret Manager usage, internet outbound transfer, backup storage and operations, remote state storage and operations, DNS queries, container registry storage and domain registration. Other applicable free-tier allowances are not included in the baseline estimate.
 
 ## Infrastructure Management
 
-Use **OpenTofu** for reproducible infrastructure as code, provisioning Compute Engine, disks, firewall rules, DNS, service accounts, IAM, Cloud Run, IAP and backup storage within the existing GCP project. OpenTofu is the selected provisioning tool. Use Compute Engine startup scripts for OS initialization and Node.js with systemd for credential retrieval, DNS updates, and runtime startup.
+Use **OpenTofu** for reproducible infrastructure as code, provisioning Compute Engine, disks, firewall rules, DNS, service accounts, IAM, Secret Manager and backup storage within the existing GCP project. OpenTofu is the selected provisioning tool. Use Compute Engine startup scripts for OS initialization and Node.js with systemd for credential retrieval, DNS updates, and runtime startup.
 
 Store OpenTofu state in GCS using the `gcs` backend, with state locking, bucket object versioning, and restricted access. Create the backend bucket first through the GCP console or `gcloud`, then initialize OpenTofu against that remote backend before provisioning resources. See the [remote state design](docs/design.md#infrastructure-management) for details.
 
@@ -261,8 +204,7 @@ Store OpenTofu state in GCS using the `gcs` backend, with state locking, bucket 
 | Standard Tier VM networking | Select cost-oriented internet routing explicitly and avoid the Premium Tier default |
 | Delegated Cloud DNS zone | Automated DNS updates without migrating the parent domain |
 | Caddy | Automatic HTTPS and WebSocket proxying |
-| Separate Cloud Run services | Isolate public status checks from privileged startup |
-| IAP | Avoid custom authentication code |
+| Manual startup | The administrator starts the VM through GCP Console or the CLI |
 | Incremental implementation | Validate basic hosting before introducing automation |
 
 ## Outstanding Validation
@@ -270,8 +212,6 @@ Store OpenTofu state in GCS using the `gcs` backend, with state locking, bucket 
 - Actual cold-start duration, CPU performance, HDD performance and disk consumption.
 - DNS propagation and HTTPS readiness following IP changes.
 - Explicit Standard Tier configuration and deployed VM network tier; game latency and connection reliability with Standard Tier routing.
-- Cloud Run custom domain mapping and associated costs.
-- IAP configuration for external Google accounts.
 - Reliable idle detection and graceful shutdown.
 - Backup consistency, retention and recovery.
 - Migration of module-specific configuration and premium content.
@@ -288,7 +228,5 @@ Store OpenTofu state in GCS using the `gcs` backend, with state locking, bucket 
 - [Persistent Disk performance](https://docs.cloud.google.com/compute/docs/disks/performance)
 - [Network pricing](https://cloud.google.com/vpc/network-pricing)
 - [Cloud DNS pricing](https://cloud.google.com/dns/pricing)
-- [Cloud Run pricing](https://cloud.google.com/run/pricing)
-- [Cloud Run IAP](https://docs.cloud.google.com/run/docs/securing/identity-aware-proxy-cloud-run)
 - [Forge migration](https://forums.forge-vtt.com/t/how-to-move-your-forge-content-to-a-separate-installation/15510)
 - [Forge module](https://foundryvtt.com/packages/forge-vtt/)

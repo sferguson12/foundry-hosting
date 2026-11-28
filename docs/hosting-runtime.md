@@ -38,6 +38,8 @@ These commands run on the VM through an authorized administrative connection. Fo
 
 Changing startup metadata on a running VM does not automatically execute the new script. After an approved configuration or secret-version change, apply the plan and deliberately stop/start the VM to run the updated boot configuration. Subsequent boots reuse the selected releases and secret version.
 
+Follow the [Foundry version upgrade procedure](foundry-upgrades.md) when changing application or image release pins, including the consistent backup, compatibility checks, deployment, and rollback steps.
+
 ## Validation and Manual Handoff
 
 The Node.js tests cover credential integrity, required-field validation, scoped DNS changes, fixed release settings, and read-only file mounts. OpenTofu validation checks infrastructure schema. Actual image compatibility, secret retrieval, container readiness, admin authentication, license binding, and restart behavior require deployment validation.

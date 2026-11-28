@@ -8,13 +8,13 @@ This document records project goals, architectural direction, preconditions, and
 - Minimize costs for intermittent play by running the game VM only when needed.
 - Preserve worlds, systems, modules, assets, and configuration across VM shutdowns and container replacement.
 - Provide stable player URLs and secure HTTPS access despite changes to the VM's public IP.
-- Progress from manual operation to authenticated browser-based startup and safe automatic idle shutdown.
+- Keep VM startup under administrator control through GCP Console or the CLI; consider safe automatic idle shutdown separately.
 - Make provisioning and operations reproducible, with independent backups and a defined recovery process.
 - Migrate existing games from The Forge while preserving usable worlds, content, and authentication.
 
 ## Scope and Documentation
 
-The design covers hosting infrastructure, the Foundry runtime, DNS and TLS, availability and startup services, shutdown behavior, backup and recovery, and migration.
+The design covers hosting infrastructure, the Foundry runtime, DNS and TLS, manual startup, shutdown behavior, backup and recovery, and migration.
 
 Each independent implementation must have separate documentation describing its tooling, configuration, deployment, operation, and validation. Implementation documents should reference this design and identify deviations or newly resolved decisions. Agent working conventions belong in [AGENTS.md](../AGENTS.md).
 
@@ -32,7 +32,7 @@ Each independent implementation must have separate documentation describing its 
 
 ### Infrastructure Management
 
-Use **OpenTofu** as the selected infrastructure-as-code tool. Provision Compute Engine, disks, firewall rules, DNS, service accounts, IAM, Secret Manager secret containers, Cloud Run, IAP, and backup storage within the existing GCP project as each delivery phase requires. Keep provisioning configuration in `infrastructure/` and document implementation-specific setup and operations separately. Secret payloads are populated separately from OpenTofu.
+Use **OpenTofu** as the selected infrastructure-as-code tool. Provision Compute Engine, disks, firewall rules, DNS, service accounts, IAM, Secret Manager secret containers, IAP for administrative SSH, and backup storage within the existing GCP project as each delivery phase requires. Keep provisioning configuration in `infrastructure/` and document implementation-specific setup and operations separately. Secret payloads are populated separately from OpenTofu.
 
 Store OpenTofu state remotely in a Google Cloud Storage bucket in the target project, using the `gcs` backend with state locking and bucket object versioning for recovery. Bootstrap the bucket using the GCP console or `gcloud` before initializing the backend, then configure the backend before the first OpenTofu deployment. This avoids a bootstrap deployment using local state. Keep bucket access restricted to authorized deployment identities. The [GCS backend documentation](https://opentofu.org/docs/language/settings/backends/gcs/) describes the pre-existing bucket requirement, locking, and versioning recommendation.
 
@@ -82,7 +82,7 @@ Secret Manager is expected to add no charge within its shared free allowance of 
 
 Use **Standard Tier** for the VM's regional external IPv4 connection. This selects lower-cost internet routing, with latency and reliability to be validated for game sessions. GCP's default is Premium Tier; provisioning must explicitly set `network_tier = "STANDARD"` in `google_compute_instance.network_interface.access_config` and verify the deployed API field `networkInterfaces[].accessConfigs[].networkTier` is `STANDARD`. An inherited project default is insufficient to express this requirement. See [Network Service Tiers](https://docs.cloud.google.com/network-tiers/docs/overview) and the [Google provider configuration reference](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/compute_instance#network_tier).
 
-This choice applies to the VM's public connection. Cloud Storage access uses its own service networking and pricing; a bucket's Standard storage class is separate from Network Service Tiers. Review networking and pricing separately for later Cloud Run services and any additional resources.
+This choice applies to the VM's public connection. Cloud Storage access uses its own service networking and pricing; a bucket's Standard storage class is separate from Network Service Tiers.
 
 Delegate `vtt.${BASE_DOMAIN}` from the existing DNS provider to a Cloud DNS public managed zone. Keep the base domain with its existing provider. Derive the permanent entry hostname as `vtt.${BASE_DOMAIN}` and the direct game hostname as `game.vtt.${BASE_DOMAIN}`. All `example.com` names below are placeholders for the configured base domain.
 
@@ -95,24 +95,13 @@ Provision the managed zone and hosting infrastructure first, and output the zone
 
 Use an ephemeral public address to avoid idle static-address charges. On VM boot, retrieve the address from the metadata server and update the relevant Cloud DNS A records with a 30-second TTL.
 
-During phase 1, both hostnames resolve to the VM and Caddy supports both. During phase 2, the entry hostname resolves to the public Cloud Run landing service, and the VM updates only the game hostname. Cloud Run custom domain mapping remains subject to validation.
+Both hostnames resolve to the VM, and Caddy supports both. The VM updates both A records at boot.
 
 ### Availability and Startup
 
-Use two separate Cloud Run services with request-based billing and zero minimum instances:
+The administrator starts and stops the VM through GCP Console or `npm run infra:start` and `npm run infra:stop`. Players request startup from the administrator and can join once Foundry is ready. Foundry authentication remains independent; players do not need Google accounts.
 
-- The public landing service reads VM status and checks Foundry readiness. It redirects to the game when ready or displays an offline or starting page. It cannot start the VM.
-- The startup service uses Google Identity-Aware Proxy (IAP) to authenticate authorized users. It checks VM status, starts a stopped VM, and displays progress through browser-based polling. Startup must be idempotent and safe under concurrent requests. Redirect only after HTTPS and application readiness checks succeed.
-
-Initially authorize only the administrator's Google account. Additional Google accounts may receive IAP access through IAM. Foundry's native authentication remains independent: players can join a running game without Google accounts, but only authorized accounts can start it. Players do not receive direct Compute Engine permissions.
-
-Use separate service accounts with least-privilege grants:
-
-| Component | Required capability |
-|---|---|
-| Public landing service | Read VM status (`compute.instances.get`) |
-| Protected startup service | Read status and start the VM (`compute.instances.start`) |
-| VM | Update the relevant Cloud DNS records and access the selected Foundry credential secret |
+Browser-based startup has been abandoned. There is no public availability service, startup function, or entry-hostname cutover. If manual startup becomes a problem, a shared-password startup page may be evaluated separately; it is not approved for implementation.
 
 ### Idle Shutdown
 
@@ -135,8 +124,7 @@ Validate worlds, modules, assets, premium content, and native user authenticatio
 | Phase | Intended outcome | Validation focus |
 |---|---|---|
 | 1: Manual lifecycle | Provision hosting, Secret Manager credential delivery, DNS updates, persistent runtime, and HTTPS; start and stop through the console or CLI | Secret retrieval and failure handling, Foundry readiness after boot, data persistence, DNS changes, TLS, sizing, and working game sessions |
-| 2: On-demand startup | Add a public entry page and IAP-protected startup with polling | Authorization boundaries, concurrent startup requests, readiness redirects, custom domains, and startup duration |
-| 3: Automatic shutdown | Add a local idle monitor and graceful shutdown | Reliable activity detection, protection of active work, shutdown ordering, and configured backups |
+| 2: Automatic shutdown | Add a local idle monitor and graceful shutdown | Reliable activity detection, protection of active work, shutdown ordering, and configured backups |
 
 Validate basic hosting before introducing later automation. Record implementation details and verification evidence in the corresponding implementation documents.
 
@@ -146,15 +134,13 @@ Follow the [Phase 1 hosting implementation plan](hosting-plan.md) for provisioni
 
 Optimize for intermittent use while accounting for persistent storage and DNS costs when the VM is stopped. Runtime adds compute and ephemeral IPv4 costs. Avoid architectural additions that undermine this operating model without an explicit reason.
 
-The README's November 2026 planning estimate is approximately $14–25 annually for 6–20 runtime hours per month with the template region and custom machine sizing. This is an illustrative baseline, not a measured bill or verified current quote. Verify rates before deployment and account for excluded costs such as outbound transfer, backups, remote state storage and operations, DNS queries, registry storage, and domain registration. Cloud Run and IAP cost assumptions depend on eligibility and the selected domain configuration.
+The README's November 2026 planning estimate is approximately $14–25 annually for 6–20 runtime hours per month with the template region and custom machine sizing. This is an illustrative baseline, not a measured bill or verified current quote. Verify rates before deployment and account for excluded costs such as outbound transfer, backups, remote state storage and operations, DNS queries, registry storage, and domain registration.
 
 ## Open Decisions and Validation
 
-- Measure cold startup, CPU and disk performance, and actual storage consumption. The README's 30–90 second startup estimate is unmeasured.
+- Measure cold startup, CPU and disk performance, and actual storage consumption.
 - Validate DNS propagation and HTTPS readiness after ephemeral IP changes.
 - Verify explicit `STANDARD` VM access configuration in the OpenTofu plan and deployed resource, and validate game latency and connection reliability with Standard Tier routing.
-- Validate Cloud Run custom domain mapping, infrastructure requirements, and associated costs.
-- Validate IAP and OAuth configuration for external Google accounts.
 - Define reliable idle detection, the idle threshold, and graceful shutdown behavior.
 - Validate snapshot restoration and actual storage costs; evaluate application-consistent hooks if needed.
 - Validate module-specific settings and premium content migration.
