@@ -4,6 +4,7 @@
     "docker.docker",
     "GoogleCloudTools.cloudcode",
     "hashicorp.terraform",
-    "redhat.vscode-yaml"
+    "redhat.vscode-yaml",
+    "oxc.oxc-vscode"
   ]
 }

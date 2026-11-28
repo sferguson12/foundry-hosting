@@ -42,15 +42,15 @@ Use Compute Engine startup scripts for VM initialization and systemd for runtime
 
 Use an on-demand Compute Engine VM in the region supplied by `GCP_REGION` (template: `us-central1`), initially configured as follows:
 
-| Resource | Initial choice |
-|---|---|
-| Machine | `GCP_MACHINE_TYPE` (template: `e2-custom-2-4096`, 2 full vCPUs and 4 GiB RAM) |
-| OS | Debian 13 |
-| Boot disk | 15 GiB standard Persistent Disk (`pd-standard`) |
-| Public address | Ephemeral IPv4 |
-| Network Service Tier | Standard (`STANDARD`) for the VM's public IPv4 connection |
-| Runtime | Docker Compose with the Felddy Foundry VTT image |
-| Proxy | Caddy for HTTPS and WebSockets |
+| Resource             | Initial choice                                                                |
+| -------------------- | ----------------------------------------------------------------------------- |
+| Machine              | `GCP_MACHINE_TYPE` (template: `e2-custom-2-4096`, 2 full vCPUs and 4 GiB RAM) |
+| OS                   | Debian 13                                                                     |
+| Boot disk            | 15 GiB standard Persistent Disk (`pd-standard`)                               |
+| Public address       | Ephemeral IPv4                                                                |
+| Network Service Tier | Standard (`STANDARD`) for the VM's public IPv4 connection                     |
+| Runtime              | Docker Compose with the Felddy Foundry VTT image                              |
+| Proxy                | Caddy for HTTPS and WebSockets                                                |
 
 Pin the Foundry version and persist its data through a host bind mount, such as `/opt/foundry/data:/data`. Persist Caddy configuration and certificate storage. Start the runtime automatically when the VM boots. Expose HTTP and HTTPS through the firewall; keep the Foundry application port behind the proxy.
 
@@ -88,10 +88,10 @@ Delegate `vtt.${BASE_DOMAIN}` from the existing DNS provider to a Cloud DNS publ
 
 Provision the managed zone and hosting infrastructure first, and output the zone's assigned nameservers. The deployment operator then manually adds the subdomain's NS delegation records at the existing parent DNS provider. Delegation is a post-provisioning step; successful public DNS resolution and HTTPS validation are required to complete deployment acceptance. Configure or activate Caddy's public certificate issuance after delegation has propagated. See [Cloud DNS delegation](https://docs.cloud.google.com/dns/docs/dns-overview) and [Caddy HTTPS requirements](https://caddyserver.com/docs/automatic-https#overview).
 
-| Hostname | Purpose |
-|---|---|
-| `vtt.example.com` | Permanent player entry URL |
-| `game.vtt.example.com` | Direct Foundry endpoint |
+| Hostname               | Purpose                    |
+| ---------------------- | -------------------------- |
+| `vtt.example.com`      | Permanent player entry URL |
+| `game.vtt.example.com` | Direct Foundry endpoint    |
 
 Use an ephemeral public address to avoid idle static-address charges. On VM boot, retrieve the address from the metadata server and update the relevant Cloud DNS A records with a 30-second TTL.
 
@@ -121,10 +121,10 @@ Validate worlds, modules, assets, premium content, and native user authenticatio
 
 ## Delivery Phases
 
-| Phase | Intended outcome | Validation focus |
-|---|---|---|
-| 1: Manual lifecycle | Provision hosting, Secret Manager credential delivery, DNS updates, persistent runtime, and HTTPS; start and stop through the console or CLI | Secret retrieval and failure handling, Foundry readiness after boot, data persistence, DNS changes, TLS, sizing, and working game sessions |
-| 2: Idle notification | Add the local connection monitor and Discord webhook notification | Validate connection detection, Secret Manager delivery, retry behavior, and that the VM stays running |
+| Phase                | Intended outcome                                                                                                                             | Validation focus                                                                                                                           |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1: Manual lifecycle  | Provision hosting, Secret Manager credential delivery, DNS updates, persistent runtime, and HTTPS; start and stop through the console or CLI | Secret retrieval and failure handling, Foundry readiness after boot, data persistence, DNS changes, TLS, sizing, and working game sessions |
+| 2: Idle notification | Add the local connection monitor and Discord webhook notification                                                                            | Validate connection detection, Secret Manager delivery, retry behavior, and that the VM stays running                                      |
 
 Validate basic hosting before introducing later automation. Record implementation details and verification evidence in the corresponding implementation documents.
 

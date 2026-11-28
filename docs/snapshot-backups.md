@@ -4,16 +4,16 @@ OpenTofu configures a native Compute Engine snapshot schedule in `infrastructure
 
 ## Configuration and Behavior
 
-| Setting | Value |
-|---|---|
-| Policy | `foundry-weekly-backup` |
-| Frequency | Every Sunday, beginning within the 09:00–09:59 UTC window |
-| Eastern time | 04:00–04:59 standard time; 05:00–05:59 daylight time |
-| Retention | 90 days, approximately 13 weekly restore points |
-| Snapshot type | Standard, created by the native schedule |
-| Policy and snapshot storage region | `GCP_REGION` |
-| Source | Entire 15 GiB boot disk, including OS, runtime, Foundry data, and certificates |
-| Source disk deletion | Continue applying the retention policy |
+| Setting                            | Value                                                                          |
+| ---------------------------------- | ------------------------------------------------------------------------------ |
+| Policy                             | `foundry-weekly-backup`                                                        |
+| Frequency                          | Every Sunday, beginning within the 09:00–09:59 UTC window                      |
+| Eastern time                       | 04:00–04:59 standard time; 05:00–05:59 daylight time                           |
+| Retention                          | 90 days, approximately 13 weekly restore points                                |
+| Snapshot type                      | Standard, created by the native schedule                                       |
+| Policy and snapshot storage region | `GCP_REGION`                                                                   |
+| Source                             | Entire 15 GiB boot disk, including OS, runtime, Foundry data, and certificates |
+| Source disk deletion               | Continue applying the retention policy                                         |
 
 The schedule works with a stopped VM and does not start it. If the VM is running, the snapshot proceeds without stopping Foundry. Guest flush is disabled: live backups are crash-consistent and can omit pending application writes. For a clean backup, gracefully stop Foundry or the VM before the scheduled window. Application-consistent hooks are a separate enhancement.
 

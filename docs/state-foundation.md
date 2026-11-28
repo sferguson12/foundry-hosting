@@ -11,17 +11,17 @@ This implementation establishes GCS remote state and an OpenTofu configuration t
 
 Copy [.env.example](../.env.example) to a repository-root `.env` file and configure:
 
-| Setting | Meaning |
-|---|---|
-| `GCP_PROJECT_ID` | Existing target GCP project ID, rather than its display name or numeric project number |
-| `GCP_REGION` | Single region for hosting, state storage, and the credential secret; template value `us-central1`; VM zone is derived |
-| `GCP_MACHINE_TYPE` | Required VM sizing; template value `e2-custom-2-4096`; review costs before changing |
-| `BASE_DOMAIN` | Base DNS domain, such as `example.com`, used to derive `vtt.example.com` and `game.vtt.example.com` |
-| `FOUNDRY_IMAGE_TAG` | Exact three-part Felddy Foundry 14 image tag; floating tags are rejected |
-| `FOUNDRY_VERSION` | Exact two-part Foundry 14 application release supplied to the container |
-| `FOUNDRY_SECRET_VERSION` | Numeric Secret Manager version to activate the runtime; empty keeps the VM stopped |
-| `IDLE_DISCORD_WEBHOOK_SECRET_VERSION` | Numeric Secret Manager version containing the Discord webhook URL; empty disables idle notifications |
-| `IDLE_TIMEOUT_MINUTES` | Whole-minute idle duration before a Discord notification; 1–1440, default 30 |
+| Setting                               | Meaning                                                                                                               |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `GCP_PROJECT_ID`                      | Existing target GCP project ID, rather than its display name or numeric project number                                |
+| `GCP_REGION`                          | Single region for hosting, state storage, and the credential secret; template value `us-central1`; VM zone is derived |
+| `GCP_MACHINE_TYPE`                    | Required VM sizing; template value `e2-custom-2-4096`; review costs before changing                                   |
+| `BASE_DOMAIN`                         | Base DNS domain, such as `example.com`, used to derive `vtt.example.com` and `game.vtt.example.com`                   |
+| `FOUNDRY_IMAGE_TAG`                   | Exact three-part Felddy Foundry 14 image tag; floating tags are rejected                                              |
+| `FOUNDRY_VERSION`                     | Exact two-part Foundry 14 application release supplied to the container                                               |
+| `FOUNDRY_SECRET_VERSION`              | Numeric Secret Manager version to activate the runtime; empty keeps the VM stopped                                    |
+| `IDLE_DISCORD_WEBHOOK_SECRET_VERSION` | Numeric Secret Manager version containing the Discord webhook URL; empty disables idle notifications                  |
+| `IDLE_TIMEOUT_MINUTES`                | Whole-minute idle duration before a Discord notification; 1–1440, default 30                                          |
 
 Scripts read `.env` directly using Node.js's dotenv parser. They do not execute its contents, load `.env.local`, or change the CLI's default project. Keep actual project and domain settings local.
 

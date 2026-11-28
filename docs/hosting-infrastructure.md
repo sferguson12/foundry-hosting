@@ -6,21 +6,21 @@ This implementation provisions the infrastructure described in the [Phase 1 host
 
 Use the local environment settings documented in [.env.example](../.env.example) and the [state foundation](state-foundation.md). Run all commands from the repository root. OpenTofu configuration is in `infrastructure/hosting.tf` and shares the existing GCS backend.
 
-| Resource | Configuration |
-|---|---|
-| Required APIs | Compute Engine, Cloud DNS, IAM, IAP, OS Login, Secret Manager; remain enabled on removal from state |
-| Network | Dedicated custom VPC and regional `10.77.0.0/24` subnet |
-| Public ingress | TCP 80/443 to the VM service account; Foundry's application port is not exposed |
-| Administrative ingress | SSH only from IAP's `35.235.240.0/20` range; OS Login enabled and project SSH keys blocked |
-| DNS | Public zone for `vtt.${BASE_DOMAIN}` with destruction protection |
-| Runtime identity | Dedicated `foundry-vm` service account with `cloud-platform` OAuth scope |
-| DNS permissions | Custom record-update role bound to the Foundry zone only |
-| Credential access | Secret Accessor bound to the Foundry credential secret only |
-| Secret | Empty `foundry-credentials` container with a replica in `GCP_REGION` and deletion protection |
-| Idle notification | Empty `foundry-idle-discord-webhook` secret with a replica in `GCP_REGION`; VM service account access is limited to this secret |
-| Boot disk | Separate 15 GiB `pd-standard` disk initialized from Debian 13, protected against destruction and retained on VM deletion |
-| Backups | Standard snapshots every Sunday at 09:00 UTC, retained for 90 days, stored in `GCP_REGION`; see [snapshot backups](snapshot-backups.md) |
-| VM | Required `GCP_MACHINE_TYPE` (template `e2-custom-2-4096`) in the first available zone alphabetically within `GCP_REGION`; Shielded VM enabled, explicit `STANDARD` IPv4 networking, deletion protection |
+| Resource               | Configuration                                                                                                                                                                                           |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Required APIs          | Compute Engine, Cloud DNS, IAM, IAP, OS Login, Secret Manager; remain enabled on removal from state                                                                                                     |
+| Network                | Dedicated custom VPC and regional `10.77.0.0/24` subnet                                                                                                                                                 |
+| Public ingress         | TCP 80/443 to the VM service account; Foundry's application port is not exposed                                                                                                                         |
+| Administrative ingress | SSH only from IAP's `35.235.240.0/20` range; OS Login enabled and project SSH keys blocked                                                                                                              |
+| DNS                    | Public zone for `vtt.${BASE_DOMAIN}` with destruction protection                                                                                                                                        |
+| Runtime identity       | Dedicated `foundry-vm` service account with `cloud-platform` OAuth scope                                                                                                                                |
+| DNS permissions        | Custom record-update role bound to the Foundry zone only                                                                                                                                                |
+| Credential access      | Secret Accessor bound to the Foundry credential secret only                                                                                                                                             |
+| Secret                 | Empty `foundry-credentials` container with a replica in `GCP_REGION` and deletion protection                                                                                                            |
+| Idle notification      | Empty `foundry-idle-discord-webhook` secret with a replica in `GCP_REGION`; VM service account access is limited to this secret                                                                         |
+| Boot disk              | Separate 15 GiB `pd-standard` disk initialized from Debian 13, protected against destruction and retained on VM deletion                                                                                |
+| Backups                | Standard snapshots every Sunday at 09:00 UTC, retained for 90 days, stored in `GCP_REGION`; see [snapshot backups](snapshot-backups.md)                                                                 |
+| VM                     | Required `GCP_MACHINE_TYPE` (template `e2-custom-2-4096`) in the first available zone alphabetically within `GCP_REGION`; Shielded VM enabled, explicit `STANDARD` IPv4 networking, deletion protection |
 
 An empty `FOUNDRY_SECRET_VERSION` provisions the VM with `desired_status = "TERMINATED"`. Selecting a numeric secret version changes the desired status to `RUNNING` and activates the [runtime startup](hosting-runtime.md). Storage, DNS, state storage, and any paid secret usage remain billable while the VM is stopped. VM creation may briefly incur runtime and IPv4 charges before it is stopped. Review plans carefully: applying with a selected secret version can start a manually stopped VM.
 
