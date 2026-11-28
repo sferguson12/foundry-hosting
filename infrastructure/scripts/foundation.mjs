@@ -137,6 +137,7 @@ async function main() {
     TF_VAR_foundry_image_tag: config.foundryImageTag,
     TF_VAR_foundry_version: config.foundryVersion,
     TF_VAR_foundry_secret_version: config.foundrySecretVersion,
+    TF_VAR_idle_discord_webhook_secret_version: config.idleDiscordWebhookSecretVersion,
     TF_IN_AUTOMATION: 'true',
     TF_LOG: 'OFF',
   };
@@ -196,6 +197,11 @@ async function main() {
           binding.members?.includes(`serviceAccount:${hosting.vm_account}`))) {
         throw new Error('The runtime secret access grant is missing.');
       }
+      const idleWebhookPolicy = cloudJson(['secrets', 'get-iam-policy', hosting.idle_webhook_secret_id, projectFlag]);
+      if (!idleWebhookPolicy.bindings?.some(binding => binding.role === 'roles/secretmanager.secretAccessor' &&
+          binding.members?.includes(`serviceAccount:${hosting.vm_account}`))) {
+        throw new Error('The idle notification secret access grant is missing.');
+      }
       const zone = cloudJson(['dns', 'managed-zones', 'describe', hosting.dns_zone, projectFlag]);
       if (zone.dnsName !== `vtt.${config.baseDomain}.`) throw new Error('Unexpected DNS delegation zone.');
       console.log(`Hosting verified: STANDARD networking, persistent disk, secret IAM, and DNS zone. VM status: ${instance.status}.`);
@@ -203,6 +209,9 @@ async function main() {
         const versions = cloudJson(['secrets', 'versions', 'list', hosting.secret_id, projectFlag]);
         console.log(`Foundry secret: ${hosting.secret_url}`);
         console.log(`Enabled secret versions: ${versions.filter(version => version.state === 'ENABLED').map(version => version.name.split('/').at(-1)).join(', ') || 'none'}`);
+        const webhookVersions = cloudJson(['secrets', 'versions', 'list', hosting.idle_webhook_secret_id, projectFlag]);
+        console.log(`Idle notification webhook secret: ${hosting.idle_webhook_secret_url}`);
+        console.log(`Enabled webhook secret versions: ${webhookVersions.filter(version => version.state === 'ENABLED').map(version => version.name.split('/').at(-1)).join(', ') || 'none'}`);
         console.log(`DNS nameservers: ${zone.nameServers.join(', ')}`);
       }
     } else if (command === 'details') {

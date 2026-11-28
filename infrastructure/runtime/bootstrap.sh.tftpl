@@ -50,7 +50,25 @@ OnUnitActiveSec=30
 [Install]
 WantedBy=timers.target
 UNIT
+cat > /etc/systemd/system/idle-monitor.service <<'UNIT'
+[Unit]
+Description=Foundry idle notification monitor
+Requires=foundry.service
+After=foundry.service docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/node /opt/foundry/runtime.mjs monitor
+Restart=on-failure
+RestartSec=30
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
+UNIT
 systemctl daemon-reload
 systemctl enable --now docker.service
 systemctl enable --now foundry-proxy.timer
 systemctl restart foundry.service
+systemctl enable --now idle-monitor.service

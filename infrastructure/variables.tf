@@ -59,6 +59,17 @@ variable "foundry_secret_version" {
   }
 }
 
+variable "idle_discord_webhook_secret_version" {
+  description = "Explicit Secret Manager version containing the Discord webhook URL; empty disables idle notifications."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.idle_discord_webhook_secret_version == "" || can(regex("^[1-9][0-9]*$", var.idle_discord_webhook_secret_version))
+    error_message = "Use an explicit positive Discord webhook secret version number, or leave empty to disable idle notifications."
+  }
+}
+
 variable "base_domain" {
   description = "Base domain managed at the existing DNS provider."
   type        = string

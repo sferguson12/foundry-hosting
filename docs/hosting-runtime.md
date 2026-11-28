@@ -1,10 +1,10 @@
 # Hosting Runtime Implementation
 
-The [hosting infrastructure](hosting-infrastructure.md) installs the runtime through a Compute Engine startup script. A thin shell entry point installs Debian's Node.js, Docker, and Compose packages and registers systemd services. Runtime logic is written in Node.js in `infrastructure/runtime/runtime.mjs`.
+The [hosting infrastructure](hosting-infrastructure.md) installs the runtime through a Compute Engine startup script. A thin shell entry point installs Debian's Node.js, Docker, and Compose packages and registers systemd services. Runtime logic is written in Node.js in `infrastructure/runtime/runtime.mjs`; the VM runtime requires Node.js 20.19 or newer and supports the native Debian 13 Node.js 20.19 install.
 
 ## Activation
 
-Populate the four-key JSON secret through the console as described in the infrastructure documentation. Put only the numeric version in local `.env` as `FOUNDRY_SECRET_VERSION`. Keep the version empty to provision a stopped VM. The VM zone is derived automatically within `GCP_REGION`.
+Populate the four-key Foundry JSON secret and the Discord webhook URL secret through the console as described in the infrastructure documentation. Put only their numeric versions in local `.env` as `FOUNDRY_SECRET_VERSION` and `IDLE_DISCORD_WEBHOOK_SECRET_VERSION`. Keep the Foundry version empty to provision a stopped VM; keep the notification version empty to disable idle alerts. The VM zone is derived automatically within `GCP_REGION`.
 
 ```sh
 npm test
@@ -23,7 +23,7 @@ The runtime creates `/opt/foundry/compose.json`, `/opt/foundry/Caddyfile`, and p
 
 Use `npm run infra:start` and `npm run infra:stop` from the repository root for manual VM lifecycle operations. They use the configured project and the zone recorded in remote state. Starting a VM incurs runtime charges; applying infrastructure with a selected secret version can also start a stopped VM.
 
-The Compute Engine startup script runs at each VM boot and starts `foundry.service` after installing required packages and writing runtime configuration. That service loads and validates the pinned secret, updates both Phase 1 DNS A records to the ephemeral IPv4 address with a 30-second TTL, and recreates the pinned Foundry container. It waits for an HTTP response on loopback before declaring startup complete.
+The Compute Engine startup script runs at each VM boot and starts `foundry.service` after installing required packages and writing runtime configuration. That service loads and validates the pinned secret, updates both Phase 1 DNS A records to the ephemeral IPv4 address with a 30-second TTL, and recreates the pinned Foundry container. It waits for an HTTP response on loopback before declaring startup complete. After Foundry is ready, `idle-monitor.service` retrieves the selected Discord webhook secret and starts monitoring.
 
 `foundry-proxy.timer` checks public DNS every 30 seconds. Caddy starts only after both configured hostnames resolve to the VM's current address. This allows manual parent-domain delegation after provisioning and avoids premature public certificate requests.
 
@@ -31,12 +31,12 @@ Docker's automatic restart policy is disabled so containers cannot start on a ne
 
 ```sh
 sudo systemctl restart foundry.service
-sudo systemctl status foundry.service foundry-proxy.timer
+sudo systemctl status foundry.service foundry-proxy.timer idle-monitor.service
 ```
 
-These commands run on the VM through an authorized administrative connection. Foundry stops gracefully through Compose with a 120-second timeout. The service retries failed startup operations after 30 seconds; credential or DNS API errors stop Foundry without printing payloads. Unexpected container failures after successful startup require a service restart; automatic activity monitoring and shutdown belong to a later phase.
+These commands run on the VM through an authorized administrative connection. Foundry stops gracefully through Compose with a 120-second timeout. The service retries failed startup operations after 30 seconds; credential or DNS API errors stop Foundry without printing payloads. Unexpected container failures after successful startup require a service restart. The idle monitor checks established Foundry and SSH connections once per minute; after 30 idle minutes it posts one Discord message and keeps the VM running. Failed posts retry on the next poll. Socket-check errors count as activity. The monitor is disabled when no webhook secret version is selected.
 
-Changing startup metadata on a running VM does not automatically execute the new script. After an approved configuration or secret-version change, apply the plan and deliberately stop/start the VM to run the updated boot configuration. Subsequent boots reuse the selected releases and secret version.
+Changing startup metadata on a running VM does not automatically execute the new script. After an approved configuration or secret-version change, apply the plan and deliberately stop/start the VM to run the updated boot configuration. Subsequent boots reuse the selected Foundry and Discord webhook secret versions.
 
 Follow the [Foundry version upgrade procedure](foundry-upgrades.md) when changing application or image release pins, including the consistent backup, compatibility checks, deployment, and rollback steps.
 

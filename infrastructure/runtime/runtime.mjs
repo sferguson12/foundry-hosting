@@ -53,6 +53,23 @@ export function dnsRecordUrl(zoneUrl, name) {
   return url.toString();
 }
 
+export function decodeDiscordWebhook(payload) {
+  const bytes = Buffer.from(payload?.data ?? '', 'base64');
+  if (!bytes.length || String(crc32c(bytes)) !== String(payload?.dataCrc32c)) {
+    throw new Error('Discord webhook payload integrity verification failed.');
+  }
+  const value = bytes.toString('utf8').trim();
+  let url;
+  try { url = new URL(value); } catch {
+    throw new Error('Discord webhook secret must contain a valid HTTPS webhook URL.');
+  }
+  if (url.protocol !== 'https:' || url.hostname !== 'discord.com' || url.username || url.password || url.search || url.hash ||
+      !/^\/api\/webhooks\/[0-9]+\/[^/]+$/.test(url.pathname)) {
+    throw new Error('Discord webhook secret must contain a Discord HTTPS webhook URL.');
+  }
+  return url.toString();
+}
+
 export function composeConfiguration(config) {
   return {
     name: 'foundry',
@@ -196,11 +213,84 @@ async function start(config) {
   await proxy(config);
 }
 
+function checkedCommand(command, args) {
+  const result = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 1024 * 1024 });
+  if (result.error || result.status !== 0) throw new Error('Socket inspection command failed.');
+  return result.stdout.trim();
+}
+
+export function hasActiveConnections() {
+  const pid = checkedCommand('/usr/bin/docker', ['inspect', '-f', '{{.State.Pid}}', 'foundry']);
+  if (!/^[1-9][0-9]*$/.test(pid)) throw new Error('Foundry container process is unavailable.');
+  const foundrySockets = checkedCommand('/usr/bin/nsenter', [
+    '--target', pid, '--net', '/usr/bin/ss', '-Htn', 'state', 'established', 'sport', '=', ':30000',
+  ]);
+  if (foundrySockets) return true;
+  return Boolean(checkedCommand('/usr/bin/ss', ['-Htn', 'state', 'established', 'sport', '=', ':22']));
+}
+
+async function monitor(config) {
+  if (!/^[1-9][0-9]*$/.test(config.idleWebhookSecretVersion ?? '')) {
+    console.log('Idle notifications are disabled; no webhook secret version is selected.');
+    return;
+  }
+  const token = JSON.parse(await metadata('instance/service-accounts/default/token')).access_token;
+  const secretUrl = `https://secretmanager.googleapis.com/v1/projects/${config.projectId}/secrets/${config.idleWebhookSecretId}/versions/${config.idleWebhookSecretVersion}:access`;
+  const secret = await api(secretUrl, token);
+  const webhookUrl = decodeDiscordWebhook(secret.payload);
+  console.log('Idle notification webhook loaded.');
+
+  const pollIntervalMs = 60_000;
+  const idleThresholdMs = 30 * 60_000;
+  let lastActivityAt = Date.now();
+  let notificationSent = false;
+  while (true) {
+    await delay(pollIntervalMs);
+    let active;
+    try {
+      active = hasActiveConnections();
+    } catch {
+      console.error('Idle activity check failed; treating the VM as active.');
+      active = true;
+    }
+
+    if (active) {
+      lastActivityAt = Date.now();
+      notificationSent = false;
+      continue;
+    }
+    if (notificationSent || Date.now() - lastActivityAt < idleThresholdMs) continue;
+
+    let response;
+    try {
+      response = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          content: 'Foundry has been idle for 30 minutes and is still running.',
+          allowed_mentions: { parse: [] },
+        }),
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch {
+      console.error('Discord idle notification request failed; retrying on the next poll.');
+      continue;
+    }
+    if (!response.ok) {
+      console.error(`Discord idle notification returned HTTP ${response.status}; retrying on the next poll.`);
+      continue;
+    }
+    notificationSent = true;
+    console.log('Discord idle notification sent; the VM remains running.');
+  }
+}
+
 async function main() {
   const config = JSON.parse(await readFile(`${directory}/runtime-config.json`, 'utf8'));
   if (process.argv[2] === 'start') await start(config);
   else if (process.argv[2] === 'proxy') await proxy(config);
-  else throw new Error('Expected start or proxy command.');
+  else if (process.argv[2] === 'monitor') await monitor(config);
+  else throw new Error('Expected start, proxy, or monitor command.');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

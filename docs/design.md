@@ -8,7 +8,7 @@ This document records project goals, architectural direction, preconditions, and
 - Minimize costs for intermittent play by running the game VM only when needed.
 - Preserve worlds, systems, modules, assets, and configuration across VM shutdowns and container replacement.
 - Provide stable player URLs and secure HTTPS access despite changes to the VM's public IP.
-- Keep VM startup under administrator control through GCP Console or the CLI; consider safe automatic idle shutdown separately.
+- Keep VM startup and shutdown under administrator control through GCP Console or the CLI; use an idle notification to inform the administrator without stopping the VM.
 - Make provisioning and operations reproducible, with independent backups and a defined recovery process.
 - Migrate existing games from The Forge while preserving usable worlds, content, and authentication.
 
@@ -103,11 +103,11 @@ The administrator starts and stops the VM through GCP Console or `npm run infra:
 
 Browser-based startup has been abandoned. There is no public availability service, startup function, or entry-hostname cutover. If manual startup becomes a problem, a shared-password startup page may be evaluated separately; it is not approved for implementation.
 
-### Idle Shutdown
+### Idle Notification
 
-A local monitoring service will detect active Foundry connections and relevant administrative activity. After a configurable idle period, gracefully stop Foundry, perform configured backup operations if applicable, and shut down the VM.
+Use one local Node.js systemd service to poll established TCP connections to Foundry's port 30000 in its container network namespace and SSH port 22 on the host once per minute. Any connection resets a fixed 30-minute idle timer. On expiry, post one alert to the administrator's Discord incoming webhook and leave Foundry and the VM running. Socket-inspection errors count as activity; failed posts retry on the next poll. Store the webhook URL in a separate Secret Manager secret and grant the VM service account access to that secret only. No Compute Engine shutdown permission or backup hook is needed.
 
-Shutdown must preserve active sessions and administrative work. The detection mechanism remains undecided; 30 minutes is a proposed idle threshold, not a finalized setting.
+This simple connection-based signal favors safety over precise activity accounting: idle browser WebSockets and SSH shells delay the alert, brief requests between polls may be missed, and GCP Console actions are not visible. Discord and network availability affect alert delivery, but never stop the VM. See the [idle notification implementation](idle-notification.md) for setup and validation details.
 
 ### Data Protection and Migration
 
@@ -124,7 +124,7 @@ Validate worlds, modules, assets, premium content, and native user authenticatio
 | Phase | Intended outcome | Validation focus |
 |---|---|---|
 | 1: Manual lifecycle | Provision hosting, Secret Manager credential delivery, DNS updates, persistent runtime, and HTTPS; start and stop through the console or CLI | Secret retrieval and failure handling, Foundry readiness after boot, data persistence, DNS changes, TLS, sizing, and working game sessions |
-| 2: Automatic shutdown | Add a local idle monitor and graceful shutdown | Reliable activity detection, protection of active work, shutdown ordering, and configured backups |
+| 2: Idle notification | Add the local connection monitor and Discord webhook notification | Validate connection detection, Secret Manager delivery, retry behavior, and that the VM stays running |
 
 Validate basic hosting before introducing later automation. Record implementation details and verification evidence in the corresponding implementation documents.
 
@@ -141,7 +141,7 @@ The README's November 2026 planning estimate is approximately $14–25 annually 
 - Measure cold startup, CPU and disk performance, and actual storage consumption.
 - Validate DNS propagation and HTTPS readiness after ephemeral IP changes.
 - Verify explicit `STANDARD` VM access configuration in the OpenTofu plan and deployed resource, and validate game latency and connection reliability with Standard Tier routing.
-- Define reliable idle detection, the idle threshold, and graceful shutdown behavior.
+- Validate the connection-based idle detection and Discord notification behavior described in [Idle Notification](idle-notification.md).
 - Validate snapshot restoration and actual storage costs; evaluate application-consistent hooks if needed.
 - Validate module-specific settings and premium content migration.
 

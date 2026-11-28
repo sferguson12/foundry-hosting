@@ -4,7 +4,7 @@
 
 Host Foundry Virtual Tabletop on Google Cloud Platform (GCP), running the server only when needed to minimize costs while preserving persistent game data, secure access, and standard Foundry compatibility.
 
-The administrator starts and stops the VM through GCP Console or the CLI. Players request startup from the administrator. Automatic idle shutdown remains a future enhancement.
+The administrator starts and stops the VM through GCP Console or the CLI. Players request startup from the administrator. The optional idle monitor posts a Discord alert after 30 minutes without detected connections; it does not shut down the VM.
 
 ## Project Documentation
 
@@ -14,6 +14,7 @@ The administrator starts and stops the VM through GCP Console or the CLI. Player
 - [Phase 1 hosting plan](docs/hosting-plan.md): provisioning, Secret Manager delivery, runtime startup, and manual delegation.
 - [Hosting infrastructure implementation](docs/hosting-infrastructure.md): provisioning commands, resource protections, and console secret-entry instructions.
 - [Hosting runtime implementation](docs/hosting-runtime.md): secret retrieval, ordered startup, DNS updates, and HTTPS activation.
+- [Idle notification implementation](docs/idle-notification.md): local connection monitoring, Discord webhook setup, and operations.
 - [Snapshot backups implementation](docs/snapshot-backups.md): weekly Sunday disk backups, 90-day retention, and verification.
 - [Foundry version upgrades](docs/foundry-upgrades.md): release selection, consistent backups, deployment, acceptance checks, and rollback.
 
@@ -116,22 +117,11 @@ Players can access the game only while the VM is running and Foundry is ready.
 
 Browser-based startup has been abandoned. If manual startup becomes inconvenient, a shared-password startup page may be reconsidered; it is outside the current scope. Players do not need Google accounts to join Foundry.
 
-### Phase 2 — Automatic Shutdown
+### Phase 2 — Idle Notification
 
-Introduce a lightweight local idle-monitoring service. Detect active Foundry connections and relevant administrative activity, then gracefully stop Foundry and shut down the VM after a configurable idle period. A 30-minute threshold is proposed, not finalized. Perform configured backup operations before shutdown if applicable.
+The local Node.js idle monitor described in the [idle notification implementation](docs/idle-notification.md) checks established connections to Foundry and SSH once per minute, then posts one Discord notification after 30 consecutive minutes without a connection. It leaves Foundry and the VM running. A new alert is eligible only after activity resumes and a later idle period begins. The implementation is ready for review; deployed behavior remains unvalidated. Leave `IDLE_DISCORD_WEBHOOK_SECRET_VERSION` empty to disable it.
 
-```mermaid
-flowchart TD
-    Monitor[Local idle monitor] --> Active{Active connections or activity?}
-    Active -->|Yes| Monitor
-    Active -->|No| Idle{Idle threshold reached?}
-    Idle -->|No| Monitor
-    Idle -->|Yes| Stop[Gracefully stop Foundry]
-    Stop --> Backup[Configured backup operations]
-    Backup --> Shutdown[Shut down VM]
-```
-
-The activity detection mechanism remains to be determined. Shutdown must not interrupt active sessions or administrative work.
+The connection check is intentionally a coarse signal: idle browser tabs and SSH shells delay the alert, while brief requests between polls may not reset the timer. The webhook URL is stored in a separate Secret Manager secret.
 
 ## Backup and Recovery
 

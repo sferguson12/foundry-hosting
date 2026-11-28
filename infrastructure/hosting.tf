@@ -158,6 +158,30 @@ resource "google_secret_manager_secret_iam_member" "vm_access" {
   member    = "serviceAccount:${google_service_account.vm.email}"
 }
 
+resource "google_secret_manager_secret" "idle_discord_webhook" {
+  project             = var.project_id
+  secret_id           = "foundry-idle-discord-webhook"
+  deletion_protection = true
+  labels              = local.hosting_labels
+
+  replication {
+    user_managed {
+      replicas {
+        location = var.region
+      }
+    }
+  }
+
+  depends_on = [google_project_service.hosting["secretmanager.googleapis.com"]]
+}
+
+resource "google_secret_manager_secret_iam_member" "vm_idle_webhook_access" {
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.idle_discord_webhook.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.vm.email}"
+}
+
 resource "google_compute_disk" "boot" {
   project = var.project_id
   name    = "foundry-boot"
@@ -207,15 +231,17 @@ resource "google_compute_instance" "foundry" {
     startup-script = templatefile("${path.module}/runtime/bootstrap.sh.tftpl", {
       runtime_base64 = filebase64("${path.module}/runtime/runtime.mjs")
       config_base64 = base64encode(jsonencode({
-        projectId      = var.project_id
-        secretId       = google_secret_manager_secret.foundry.secret_id
-        secretVersion  = var.foundry_secret_version
-        dnsZone        = google_dns_managed_zone.foundry.name
-        entryHostname  = local.entry_hostname
-        gameHostname   = local.game_hostname
-        foundryImage   = local.foundry_image
-        foundryVersion = var.foundry_version
-        caddyImage     = "caddy:2.11.9"
+        projectId                = var.project_id
+        secretId                 = google_secret_manager_secret.foundry.secret_id
+        secretVersion            = var.foundry_secret_version
+        idleWebhookSecretId      = google_secret_manager_secret.idle_discord_webhook.secret_id
+        idleWebhookSecretVersion = var.idle_discord_webhook_secret_version
+        dnsZone                  = google_dns_managed_zone.foundry.name
+        entryHostname            = local.entry_hostname
+        gameHostname             = local.game_hostname
+        foundryImage             = local.foundry_image
+        foundryVersion           = var.foundry_version
+        caddyImage               = "caddy:2.11.9"
       }))
     })
   }
@@ -229,6 +255,7 @@ resource "google_compute_instance" "foundry" {
   depends_on = [
     google_dns_managed_zone_iam_member.vm_update,
     google_secret_manager_secret_iam_member.vm_access,
+    google_secret_manager_secret_iam_member.vm_idle_webhook_access,
     google_project_service.hosting["oslogin.googleapis.com"],
   ]
 }

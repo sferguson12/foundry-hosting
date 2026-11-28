@@ -20,6 +20,7 @@ Copy [.env.example](../.env.example) to a repository-root `.env` file and config
 | `FOUNDRY_IMAGE_TAG` | Exact three-part Felddy Foundry 14 image tag; floating tags are rejected |
 | `FOUNDRY_VERSION` | Exact two-part Foundry 14 application release supplied to the container |
 | `FOUNDRY_SECRET_VERSION` | Numeric Secret Manager version to activate the runtime; empty keeps the VM stopped |
+| `IDLE_DISCORD_WEBHOOK_SECRET_VERSION` | Numeric Secret Manager version containing the Discord webhook URL; empty disables idle notifications |
 
 Scripts read `.env` directly using Node.js's dotenv parser. They do not execute its contents, load `.env.local`, or change the CLI's default project. Keep actual project and domain settings local.
 

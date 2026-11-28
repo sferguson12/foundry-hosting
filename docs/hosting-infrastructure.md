@@ -17,6 +17,7 @@ Use the local environment settings documented in [.env.example](../.env.example)
 | DNS permissions | Custom record-update role bound to the Foundry zone only |
 | Credential access | Secret Accessor bound to the Foundry credential secret only |
 | Secret | Empty `foundry-credentials` container with a replica in `GCP_REGION` and deletion protection |
+| Idle notification | Empty `foundry-idle-discord-webhook` secret with a replica in `GCP_REGION`; VM service account access is limited to this secret |
 | Boot disk | Separate 15 GiB `pd-standard` disk initialized from Debian 13, protected against destruction and retained on VM deletion |
 | Backups | Standard snapshots every Sunday at 09:00 UTC, retained for 90 days, stored in `GCP_REGION`; see [snapshot backups](snapshot-backups.md) |
 | VM | Required `GCP_MACHINE_TYPE` (template `e2-custom-2-4096`) in the first available zone alphabetically within `GCP_REGION`; Shielded VM enabled, explicit `STANDARD` IPv4 networking, deletion protection |
@@ -40,7 +41,7 @@ npm run infra:verify
 npm run infra:details
 ```
 
-Review the plan before applying. Applying enables APIs and creates hosting resources and access grants. It does not upload or read credential payloads. `infra:verify` checks remote state and deployed networking, disk retention and size, runtime identity and OAuth scope, credential access grant, and DNS zone identity. `infra:details` additionally displays the secret console link, enabled version numbers, and nameservers; it does not display secret values.
+Review the plan before applying. Applying enables APIs and creates hosting resources and access grants. It does not upload or read secret payloads. `infra:verify` checks remote state and deployed networking, disk retention and size, runtime identity and OAuth scope, both secret access grants, and DNS zone identity. `infra:details` additionally displays the secret console links, enabled version numbers, and nameservers; it does not display secret values.
 
 Browser authentication, billing, and IAM prerequisites are described in the state foundation documentation. IAP SSH also requires the administrator to hold the appropriate IAP tunnel and OS Login permissions; this implementation does not grant administrative access to additional users.
 
@@ -63,9 +64,18 @@ Browser authentication, billing, and IAM prerequisites are described in the stat
 
 Use JSON escaping for quotes and backslashes in values. Keep the payload out of chat, committed files, OpenTofu inputs, and VM metadata. Secret versions are created outside OpenTofu and are preserved by subsequent applies.
 
+## Configure the Discord Webhook Secret
+
+1. Run `npm run infra:details` and open the **Idle notification webhook secret** link.
+2. Add a new Secret Manager version containing only the Discord webhook URL you created.
+3. Note its numeric version and set `IDLE_DISCORD_WEBHOOK_SECRET_VERSION` in local `.env`.
+4. Review `npm run infra:plan` before applying. The URL is not included in OpenTofu variables or state; only the non-secret version number is configured.
+
+Leave the version empty to keep idle notifications disabled. The runtime reads this selected version when the VM starts. If changing it on a running VM, apply the configuration and deliberately stop/start the VM to run updated startup metadata.
+
 ## Activation and DNS Handoff
 
-Once an enabled numeric secret version has been selected, set `FOUNDRY_SECRET_VERSION` locally, review a new plan, and apply to activate the [Node.js runtime](hosting-runtime.md). Validate the secret in the runtime without printing values. Verify both VM and container restart behavior before accepting the deployment.
+Once an enabled numeric Foundry secret version has been selected, set `FOUNDRY_SECRET_VERSION` locally. To enable idle notifications, also set `IDLE_DISCORD_WEBHOOK_SECRET_VERSION` to the enabled webhook secret version. Review a new plan and apply to activate the [Node.js runtime](hosting-runtime.md); selecting the Foundry version can start the VM. Verify runtime and container restart behavior before accepting the deployment.
 
 Use the nameservers from `infra:details` to manually delegate the `vtt` subdomain at the existing parent DNS provider. The zone initially contains NS and SOA records; runtime DNS updates supply the A records. Public game access and TLS validation follow delegation and propagation.
 
