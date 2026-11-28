@@ -124,6 +124,8 @@ Shutdown must preserve active sessions and administrative work. The detection me
 
 Persistent Disk preserves data across shutdowns and container replacement, but does not provide an independent backup. Define consistent backups, retention, and recovery procedures; Cloud Storage is a potential destination. Ensure database consistency before copying Foundry data.
 
+Use native Standard disk snapshots every Sunday at 09:00 UTC, with 90-day retention and storage in `GCP_REGION`. This corresponds to early Sunday morning in US Eastern time, with a one-hour seasonal shift. Back up the complete boot disk while allowing the VM to remain stopped. If the VM is running, accept crash-consistent snapshots without interrupting Foundry; application-consistent hooks remain a possible enhancement. Continue retention cleanup if the source disk is deleted. See the [snapshot backups implementation](snapshot-backups.md) for configuration and verification.
+
 Migration from The Forge includes world exports, matching system and module versions where possible, custom compendium modules, local asset restoration and CDN reference rewriting, and supported premium content downloads. World-scoped settings should follow world exports; browser-local settings may require reconfiguration.
 
 Validate worlds, modules, assets, premium content, and native user authentication before cancelling existing hosting.
@@ -154,7 +156,7 @@ The README's November 2026 planning estimate is approximately $14–25 annually 
 - Validate Cloud Run custom domain mapping, infrastructure requirements, and associated costs.
 - Validate IAP and OAuth configuration for external Google accounts.
 - Define reliable idle detection, the idle threshold, and graceful shutdown behavior.
-- Define backup consistency, schedule, retention, and tested recovery procedures.
+- Validate snapshot restoration and actual storage costs; evaluate application-consistent hooks if needed.
 - Validate module-specific settings and premium content migration.
 
 Consult the [README references](../README.md#references) for the external sources behind the initial design; verify changing product behavior and pricing during implementation.

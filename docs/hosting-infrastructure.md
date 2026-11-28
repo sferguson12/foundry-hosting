@@ -18,6 +18,7 @@ Use the local environment settings documented in [.env.example](../.env.example)
 | Credential access | Secret Accessor bound to the Foundry credential secret only |
 | Secret | Empty `foundry-credentials` container with a replica in `GCP_REGION` and deletion protection |
 | Boot disk | Separate 15 GiB `pd-standard` disk initialized from Debian 13, protected against destruction and retained on VM deletion |
+| Backups | Standard snapshots every Sunday at 09:00 UTC, retained for 90 days, stored in `GCP_REGION`; see [snapshot backups](snapshot-backups.md) |
 | VM | Required `GCP_MACHINE_TYPE` (template `e2-custom-2-4096`) in the first available zone alphabetically within `GCP_REGION`; Shielded VM enabled, explicit `STANDARD` IPv4 networking, deletion protection |
 
 An empty `FOUNDRY_SECRET_VERSION` provisions the VM with `desired_status = "TERMINATED"`. Selecting a numeric secret version changes the desired status to `RUNNING` and activates the [runtime startup](hosting-runtime.md). Storage, DNS, state storage, and any paid secret usage remain billable while the VM is stopped. VM creation may briefly incur runtime and IPv4 charges before it is stopped. Review plans carefully: applying with a selected secret version can start a manually stopped VM.

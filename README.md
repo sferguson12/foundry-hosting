@@ -14,6 +14,7 @@ Implementation is incremental: manual VM lifecycle, authenticated browser-based 
 - [Phase 1 hosting plan](docs/hosting-plan.md): provisioning, Secret Manager delivery, runtime startup, and manual delegation.
 - [Hosting infrastructure implementation](docs/hosting-infrastructure.md): provisioning commands, resource protections, and console secret-entry instructions.
 - [Hosting runtime implementation](docs/hosting-runtime.md): secret retrieval, ordered startup, DNS updates, and HTTPS activation.
+- [Snapshot backups implementation](docs/snapshot-backups.md): weekly Sunday disk backups, 90-day retention, and verification.
 
 Independent implementations will have separate documentation under `docs/`.
 
