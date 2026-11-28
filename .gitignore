@@ -12,3 +12,5 @@
 *.tfplan
 crash.log
 crash.*.log
+
+**/node_modules

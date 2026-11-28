@@ -9,6 +9,7 @@
 ## Working Conventions
 
 - Keep changes focused on the requested scope and consistent with the documented design.
+- Write repository text files as UTF-8 without a BOM and with LF line endings, including when using shell commands to write files.
 - Distinguish planned behavior, validated behavior, and unresolved decisions. Do not present proposals or estimates as verified facts.
 - Prefer simple, reproducible configuration and use OpenTofu for infrastructure as code, following the documented design.
 - Write application and automation code in Node.js. Use the configuration languages required by infrastructure and runtime tools where appropriate.
