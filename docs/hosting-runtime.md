@@ -1,6 +1,6 @@
 # Hosting Runtime Implementation
 
-The [hosting infrastructure](hosting-infrastructure.md) installs the runtime through a Compute Engine startup script. A thin shell entry point installs Debian's Node.js, Docker, and Compose packages and registers systemd services. Runtime logic is written in Node.js in `infrastructure/runtime/runtime.mjs`; the VM runtime requires Node.js 20.19 or newer and supports the native Debian 13 Node.js 20.19 install.
+The [hosting infrastructure](hosting-infrastructure.md) installs the runtime through a Compute Engine startup script. On each boot, a thin shell entry point refreshes APT package indexes and installs Debian's Node.js, Docker, Compose, or `util-linux-extra` package only when the corresponding command is missing; it does not run `apt-get upgrade`. It then registers systemd services. Runtime logic is written in Node.js in `infrastructure/runtime/runtime.mjs`; the VM runtime requires Node.js 20.19 or newer and supports the native Debian 13 Node.js 20.19 install.
 
 ## Activation
 

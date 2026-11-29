@@ -1,9 +1,15 @@
 #!/bin/sh
 set -eu
 export DEBIAN_FRONTEND=noninteractive
-if ! command -v node >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
-  apt-get update -q
-  apt-get install -y -q ca-certificates nodejs docker.io docker-compose
+apt-get update -q
+if ! command -v node >/dev/null 2>&1; then
+  apt-get install -y -q --no-upgrade ca-certificates nodejs
+fi
+if ! docker compose version >/dev/null 2>&1; then
+  apt-get install -y -q --no-upgrade docker.io docker-compose
+fi
+if ! command -v hwclock >/dev/null 2>&1; then
+  apt-get install -y -q --no-upgrade util-linux-extra
 fi
 install -d -m 0700 /opt/foundry
 printf '%s' '${runtime_base64}' | base64 -d > /opt/foundry/runtime.mjs
@@ -71,7 +77,7 @@ UMask=0077
 WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
-systemctl enable --now docker.service
+systemctl start docker.service
 systemctl enable --now foundry-proxy.timer
 systemctl start foundry.service || true
 foundry_active=0
