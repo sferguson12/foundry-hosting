@@ -73,7 +73,7 @@ UNIT
 systemctl daemon-reload
 systemctl enable --now docker.service
 systemctl enable --now foundry-proxy.timer
-systemctl restart foundry.service || true
+systemctl start foundry.service || true
 foundry_active=0
 for attempt in $(seq 1 300); do
   if systemctl is-active --quiet foundry.service; then
