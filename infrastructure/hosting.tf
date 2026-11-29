@@ -63,6 +63,22 @@ resource "google_service_account" "vm" {
   depends_on = [google_project_service.hosting["iam.googleapis.com"]]
 }
 
+resource "google_project_service" "logging" {
+  project            = var.project_id
+  service            = "logging.googleapis.com"
+  disable_on_destroy = false
+
+  depends_on = [google_project_service.hosting["iam.googleapis.com"]]
+}
+
+resource "google_project_iam_member" "vm_log_writer" {
+  project = var.project_id
+  role    = "roles/logging.logWriter"
+  member  = "serviceAccount:${google_service_account.vm.email}"
+
+  depends_on = [google_project_service.logging]
+}
+
 resource "google_compute_firewall" "web" {
   project   = var.project_id
   name      = "foundry-web"
@@ -259,6 +275,7 @@ resource "google_compute_instance" "foundry" {
     google_dns_managed_zone_iam_member.vm_update,
     google_secret_manager_secret_iam_member.vm_access,
     google_secret_manager_secret_iam_member.vm_idle_webhook_access,
+    google_project_iam_member.vm_log_writer,
     google_project_service.hosting["oslogin.googleapis.com"],
   ]
 }
