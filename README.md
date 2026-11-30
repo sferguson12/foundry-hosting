@@ -22,6 +22,7 @@ The administrator starts and stops the VM through GCP Console or the CLI. Player
 - [VM monitoring implementation](docs/status-notifications.md): periodic status reports, resource alerts, Discord webhook setup, and operations.
 - [Snapshot backups implementation](docs/snapshot-backups.md): weekly Sunday disk backups, 90-day retention, and verification.
 - [Foundry version upgrades](docs/foundry-upgrades.md): release selection, consistent backups, deployment, acceptance checks, and rollback.
+- [Player access guide](docs/player-access.md): connect to the hosted game and install it as a Chrome app.
 
 Independent implementations will have separate documentation under `docs/`.
 
