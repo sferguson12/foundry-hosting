@@ -303,18 +303,6 @@ async function main() {
         "Create a plan for the current environment with npm run infra:plan before applying.",
       );
     }
-    const plan = JSON.parse(tofu(["show", "-json", ".local/foundation.tfplan"], false).stdout);
-    const applyWillStopVm = plan.resource_changes?.some(
-      (resource) =>
-        resource.type === "google_compute_instance" &&
-        resource.change.actions.some((action) => action === "create" || action === "update") &&
-        resource.change.after?.desired_status === "TERMINATED",
-    );
-    if (applyWillStopVm) {
-      const state = JSON.parse(tofu(["state", "pull"], false).stdout);
-      const hosting = state.outputs?.hosting?.value;
-      if (hosting?.dns_zone) stopHostingVm(hosting, config, projectFlag);
-    }
     tofu(["apply", "-input=false", "-no-color", "-lock-timeout=60s", ".local/foundation.tfplan"]);
   } else if (command === "start" || command === "stop") {
     const state = JSON.parse(tofu(["state", "pull"], false).stdout);
@@ -322,6 +310,11 @@ async function main() {
     if (!hosting?.instance_name || !hosting.zone?.startsWith(`${config.region}-`)) {
       throw new Error(
         "Provision the configured regional hosting resources before changing VM status.",
+      );
+    }
+    if (command === "start" && !config.foundrySecretVersion) {
+      throw new Error(
+        "Set FOUNDRY_SECRET_VERSION to an enabled numeric version before starting Foundry.",
       );
     }
     if (command === "stop") {

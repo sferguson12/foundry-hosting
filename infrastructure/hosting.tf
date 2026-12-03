@@ -214,11 +214,12 @@ resource "google_compute_disk" "boot" {
 }
 
 resource "google_compute_instance" "foundry" {
-  project                   = var.project_id
-  name                      = "foundry"
-  zone                      = local.zone
-  machine_type              = var.machine_type
-  desired_status            = var.foundry_secret_version == "" ? "TERMINATED" : "RUNNING"
+  project      = var.project_id
+  name         = "foundry"
+  zone         = local.zone
+  machine_type = var.machine_type
+  # Create stopped; the operator controls runtime status after provisioning.
+  desired_status            = "TERMINATED"
   deletion_protection       = true
   allow_stopping_for_update = true
   labels                    = local.hosting_labels
@@ -252,6 +253,11 @@ resource "google_compute_instance" "foundry" {
       runtime_base64 = local.runtime_base64
       config_base64  = local.runtime_config_base64
     })
+  }
+
+  lifecycle {
+    # Preserve the operator's start/stop choice across infrastructure applies.
+    ignore_changes = [desired_status]
   }
 
   shielded_instance_config {

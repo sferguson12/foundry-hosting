@@ -38,7 +38,7 @@ export function parseConfiguration(text) {
   }
   if (foundrySecretVersion && !/^[1-9][0-9]*$/.test(foundrySecretVersion)) {
     throw new Error(
-      "FOUNDRY_SECRET_VERSION must be an explicit positive version number, or empty to keep the VM stopped.",
+      "FOUNDRY_SECRET_VERSION must be an explicit positive version number, or empty until Foundry credentials are available.",
     );
   }
   if (idleDiscordWebhookSecretVersion && !/^[1-9][0-9]*$/.test(idleDiscordWebhookSecretVersion)) {

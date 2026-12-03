@@ -49,13 +49,13 @@ variable "foundry_version" {
 }
 
 variable "foundry_secret_version" {
-  description = "Explicit Secret Manager credential version; empty keeps the VM stopped pending credential entry."
+  description = "Enabled Secret Manager credential version that the runtime retrieves at boot."
   type        = string
   default     = ""
 
   validation {
     condition     = var.foundry_secret_version == "" || can(regex("^[1-9][0-9]*$", var.foundry_secret_version))
-    error_message = "Use an explicit positive secret version number, or leave empty to keep the VM stopped."
+    error_message = "Use an explicit positive secret version number, or leave empty until Foundry credentials are available."
   }
 }
 

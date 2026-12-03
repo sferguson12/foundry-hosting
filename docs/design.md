@@ -99,7 +99,7 @@ Both hostnames resolve to the VM, and Caddy supports both. The VM updates both A
 
 ### Availability and Startup
 
-The administrator starts and stops the VM through GCP Console or `npm run infra:start` and `npm run infra:stop`. The CLI removes the delegated zone's VM A records before stopping the instance; a VM shutdown script also removes both records during graceful guest shutdown, including a normal Console stop. An OpenTofu apply that will stop the VM performs the CLI cleanup first. Startup restores both A records with the new ephemeral IP. Forced stops can bypass guest shutdown. Players request startup from the administrator and can join once Foundry is ready. Foundry authentication remains independent; players do not need Google accounts.
+The administrator starts and stops the VM through GCP Console or `npm run infra:start` and `npm run infra:stop`. OpenTofu creates the VM stopped and ignores subsequent status changes, leaving lifecycle control to the administrator. The CLI removes the delegated zone's VM A records before stopping the instance; a VM shutdown script also removes both records during graceful guest shutdown, including a normal Console stop. Startup restores both A records with the new ephemeral IP. Forced stops can bypass guest shutdown. Players request startup from the administrator and can join once Foundry is ready. Foundry authentication remains independent; players do not need Google accounts.
 
 Browser-based startup has been abandoned. There is no public availability service, startup function, or entry-hostname cutover. If manual startup becomes a problem, a shared-password startup page may be evaluated separately; it is not approved for implementation.
 

@@ -34,7 +34,7 @@ npm run infra:plan
 npm run infra:apply
 ```
 
-Review the plan before applying. Attaching the policy requires no disk replacement or application restart. The same deployment root manages the VM, so check for unrelated changes and any proposed start of a manually stopped VM.
+Review the plan before applying. Attaching the policy requires no disk replacement or application restart. The same deployment root manages the VM, so check for unrelated changes and any proposed VM stop or restart.
 
 Check the policy and disk attachment with the console or Google Cloud CLI. Replace `PROJECT_ID`, `REGION`, and `VM_ZONE` with the configured project, configured region, and deployed disk zone; these placeholders are command arguments, not additional environment settings.
 

@@ -19,7 +19,7 @@ Copy [.env.example](../.env.example) to a repository-root `.env` file and config
 | `BASE_DOMAIN`                         | Base DNS domain, such as `example.com`, used to derive `vtt.example.com` and `game.vtt.example.com`                   |
 | `FOUNDRY_IMAGE_TAG`                   | Exact three-part Felddy Foundry 14 image tag; floating tags are rejected                                              |
 | `FOUNDRY_VERSION`                     | Exact two-part Foundry 14 application release supplied to the container                                               |
-| `FOUNDRY_SECRET_VERSION`              | Numeric Secret Manager version to activate the runtime; empty keeps the VM stopped                                    |
+| `FOUNDRY_SECRET_VERSION`              | Enabled numeric Secret Manager version that the runtime retrieves at boot                                             |
 | `IDLE_DISCORD_WEBHOOK_SECRET_VERSION` | Numeric Secret Manager version containing the Discord webhook URL; empty disables Discord notifications               |
 | `MONITOR_DISK_THRESHOLD_PERCENT`      | Root filesystem use threshold; 1–100, default 80 percent                                                              |
 | `MONITOR_CPU_THRESHOLD_PERCENT`       | Host CPU use threshold; 1–100, default 85 percent                                                                     |
