@@ -65,6 +65,63 @@ function cloudJson(args) {
   return JSON.parse(gcloud([...args, "--format=json"]).stdout);
 }
 
+function removeRuntimeDnsRecords(hosting, config, projectFlag) {
+  const expectedZone = `vtt.${config.baseDomain}.`;
+  const zone = cloudJson(["dns", "managed-zones", "describe", hosting.dns_zone, projectFlag]);
+  if (zone.dnsName !== expectedZone) {
+    throw new Error("Refusing to change DNS records in an unexpected managed zone.");
+  }
+
+  const names = new Set([expectedZone, `game.${expectedZone}`]);
+  const records = cloudJson([
+    "dns",
+    "record-sets",
+    "list",
+    `--zone=${hosting.dns_zone}`,
+    projectFlag,
+  ]);
+  const staleRecords = records.filter((record) => names.has(record.name) && record.type === "A");
+  for (const record of staleRecords) {
+    gcloud([
+      "dns",
+      "record-sets",
+      "delete",
+      record.name,
+      "--type=A",
+      `--zone=${hosting.dns_zone}`,
+      projectFlag,
+    ]);
+  }
+  console.log(
+    staleRecords.length
+      ? `Removed ${staleRecords.length} VM DNS A record(s) before shutdown.`
+      : "No VM DNS A records needed removal before shutdown.",
+  );
+}
+
+function stopHostingVm(hosting, config, projectFlag) {
+  removeRuntimeDnsRecords(hosting, config, projectFlag);
+  const instance = cloudJson([
+    "compute",
+    "instances",
+    "describe",
+    hosting.instance_name,
+    `--zone=${hosting.zone}`,
+    projectFlag,
+  ]);
+  if (instance.status !== "TERMINATED") {
+    gcloud([
+      "compute",
+      "instances",
+      "stop",
+      hosting.instance_name,
+      `--zone=${hosting.zone}`,
+      projectFlag,
+    ]);
+  }
+  console.log("Foundry VM stopped; ephemeral-IP DNS records are cleared.");
+}
+
 function tofuExecutable() {
   const name = process.platform === "win32" ? "tofu.exe" : "tofu";
   const installed = join(infrastructure, ".tools", "opentofu", name);
@@ -246,6 +303,18 @@ async function main() {
         "Create a plan for the current environment with npm run infra:plan before applying.",
       );
     }
+    const plan = JSON.parse(tofu(["show", "-json", ".local/foundation.tfplan"], false).stdout);
+    const applyWillStopVm = plan.resource_changes?.some(
+      (resource) =>
+        resource.type === "google_compute_instance" &&
+        resource.change.actions.some((action) => action === "create" || action === "update") &&
+        resource.change.after?.desired_status === "TERMINATED",
+    );
+    if (applyWillStopVm) {
+      const state = JSON.parse(tofu(["state", "pull"], false).stdout);
+      const hosting = state.outputs?.hosting?.value;
+      if (hosting?.dns_zone) stopHostingVm(hosting, config, projectFlag);
+    }
     tofu(["apply", "-input=false", "-no-color", "-lock-timeout=60s", ".local/foundation.tfplan"]);
   } else if (command === "start" || command === "stop") {
     const state = JSON.parse(tofu(["state", "pull"], false).stdout);
@@ -255,17 +324,19 @@ async function main() {
         "Provision the configured regional hosting resources before changing VM status.",
       );
     }
-    gcloud([
-      "compute",
-      "instances",
-      command,
-      hosting.instance_name,
-      `--zone=${hosting.zone}`,
-      projectFlag,
-    ]);
-    console.log(
-      `Foundry VM ${command === "start" ? "started; runtime readiness follows boot" : "stopped"}.`,
-    );
+    if (command === "stop") {
+      stopHostingVm(hosting, config, projectFlag);
+    } else {
+      gcloud([
+        "compute",
+        "instances",
+        command,
+        hosting.instance_name,
+        `--zone=${hosting.zone}`,
+        projectFlag,
+      ]);
+      console.log("Foundry VM started; runtime readiness follows boot.");
+    }
   } else if (command === "verify" || command === "details") {
     const state = JSON.parse(tofu(["state", "pull"], false).stdout);
     if (

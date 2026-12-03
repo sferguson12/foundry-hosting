@@ -98,6 +98,7 @@ flowchart TD
     Caddy --> Foundry[Foundry Docker container]
     Foundry --> Disk[(Persistent Disk)]
     VM[VM startup script] -->|Update both A records| Zone
+    Shutdown[VM shutdown script] -->|Remove both A records| Zone
 ```
 
 The delegated zone contains its automatically managed NS and SOA records, plus two A records pointing to the VM. A conventional CNAME cannot be used at the zone apex because NS and SOA records already exist there.
@@ -112,12 +113,14 @@ A reserved static public IPv4 address is avoided because idle address charges un
 
 Provision the VM, persistent disk, firewall, service account, Cloud DNS zone, Secret Manager secret container, Docker Compose, Foundry and Caddy. Populate credentials separately, then configure runtime retrieval, automatic DNS updates and application startup on boot. Follow the [hosting implementation plan](docs/hosting-plan.md).
 
-Start and stop manually using the GCP console or the project-aware Node.js commands, which derive the zone from deployed state:
+Start and stop using the project-aware Node.js commands, which derive the zone from deployed state:
 
 ```bash
 npm run infra:start
 npm run infra:stop
 ```
+
+`infra:stop` removes the delegated zone's VM A records before Compute Engine releases the ephemeral IP. A VM shutdown script also removes both records during a graceful shutdown, including a normal stop from the GCP console. Applying a plan that will stop the VM performs the CLI cleanup first. Startup restores both A records with the new ephemeral IP. Forced stops can bypass guest shutdown, so use `infra:stop` when possible.
 
 Players can access the game only while the VM is running and Foundry is ready.
 The observed cold-start time is adequate for this on-demand operating model.

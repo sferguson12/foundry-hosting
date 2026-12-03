@@ -34,6 +34,7 @@ Use the [hosting infrastructure implementation](hosting-infrastructure.md) for p
 - Verify a missing version, denied access, invalid JSON, or empty required field prevents Foundry startup without revealing secret contents.
 - Verify a cold VM restart reconstructs the delivery file and preserves the pinned release, admin authentication, license binding, and game data. Verify container restart behavior separately.
 - Verify DNS updates, public HTTPS, WebSockets, and a working game session after delegation.
+- Verify a graceful GCP Console initiated stop removes both VM A records before the ephemeral IP is released, and that the next boot restores them.
 - Verify a consistent backup and restoration procedure before migrating production worlds.
 
 ## Credential Rotation and Manual Work

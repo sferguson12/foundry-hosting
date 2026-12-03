@@ -99,7 +99,7 @@ Both hostnames resolve to the VM, and Caddy supports both. The VM updates both A
 
 ### Availability and Startup
 
-The administrator starts and stops the VM through GCP Console or `npm run infra:start` and `npm run infra:stop`. Players request startup from the administrator and can join once Foundry is ready. Foundry authentication remains independent; players do not need Google accounts.
+The administrator starts and stops the VM through GCP Console or `npm run infra:start` and `npm run infra:stop`. The CLI removes the delegated zone's VM A records before stopping the instance; a VM shutdown script also removes both records during graceful guest shutdown, including a normal Console stop. An OpenTofu apply that will stop the VM performs the CLI cleanup first. Startup restores both A records with the new ephemeral IP. Forced stops can bypass guest shutdown. Players request startup from the administrator and can join once Foundry is ready. Foundry authentication remains independent; players do not need Google accounts.
 
 Browser-based startup has been abandoned. There is no public availability service, startup function, or entry-hostname cutover. If manual startup becomes a problem, a shared-password startup page may be evaluated separately; it is not approved for implementation.
 
@@ -121,10 +121,10 @@ Validate worlds, modules, assets, premium content, and native user authenticatio
 
 ## Delivery Phases
 
-| Phase               | Intended outcome                                                                                                                             | Validation focus                                                                                                                           |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1: Manual lifecycle | Provision hosting, Secret Manager credential delivery, DNS updates, persistent runtime, and HTTPS; start and stop through the console or CLI | Secret retrieval and failure handling, Foundry readiness after boot, data persistence, DNS changes, TLS, sizing, and working game sessions |
-| 2: VM monitoring    | Add periodic status reports and resource threshold alerts through the local monitor and Discord webhook                                      | Validate DNS-gated startup status, 30-minute cadence, clean-shutdown report, threshold transitions, retry behavior, and VM remains running |
+| Phase               | Intended outcome                                                                                                                                | Validation focus                                                                                                                                       |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1: Manual lifecycle | Provision hosting, Secret Manager credential delivery, DNS updates, persistent runtime, and HTTPS; start and stop through the project-aware CLI | Secret retrieval and failure handling, Foundry readiness after boot, data persistence, DNS changes and cleanup, TLS, sizing, and working game sessions |
+| 2: VM monitoring    | Add periodic status reports and resource threshold alerts through the local monitor and Discord webhook                                         | Validate DNS-gated startup status, 30-minute cadence, clean-shutdown report, threshold transitions, retry behavior, and VM remains running             |
 
 Validate basic hosting before introducing later automation. Record implementation details and verification evidence in the corresponding implementation documents.
 

@@ -244,24 +244,13 @@ resource "google_compute_instance" "foundry" {
   metadata = {
     enable-oslogin         = "TRUE"
     block-project-ssh-keys = "TRUE"
+    shutdown-script = templatefile("${path.module}/runtime/shutdown.sh.tftpl", {
+      runtime_base64 = local.runtime_base64
+      config_base64  = local.runtime_config_base64
+    })
     startup-script = templatefile("${path.module}/runtime/bootstrap.sh.tftpl", {
-      runtime_base64 = filebase64("${path.module}/runtime/runtime.mjs")
-      config_base64 = base64encode(jsonencode({
-        projectId                   = var.project_id
-        secretId                    = google_secret_manager_secret.foundry.secret_id
-        secretVersion               = var.foundry_secret_version
-        idleWebhookSecretId         = google_secret_manager_secret.idle_discord_webhook.secret_id
-        idleWebhookSecretVersion    = var.idle_discord_webhook_secret_version
-        monitorDiskThresholdPercent = var.monitor_disk_threshold_percent
-        monitorCpuThresholdPercent  = var.monitor_cpu_threshold_percent
-        monitorNetworkThresholdMbps = var.monitor_network_threshold_mbps
-        dnsZone                     = google_dns_managed_zone.foundry.name
-        entryHostname               = local.entry_hostname
-        gameHostname                = local.game_hostname
-        foundryImage                = local.foundry_image
-        foundryVersion              = var.foundry_version
-        caddyImage                  = "caddy:2.11.9"
-      }))
+      runtime_base64 = local.runtime_base64
+      config_base64  = local.runtime_config_base64
     })
   }
 

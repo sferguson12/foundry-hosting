@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+printf '%s' '${runtime_base64}' | base64 -d > /run/foundry-shutdown-runtime.mjs
+printf '%s' '${config_base64}' | base64 -d > /run/foundry-shutdown-config.json
+FOUNDRY_RUNTIME_CONFIG=/run/foundry-shutdown-config.json \
+  /usr/bin/node /run/foundry-shutdown-runtime.mjs cleanup-dns

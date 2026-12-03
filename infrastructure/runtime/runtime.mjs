@@ -175,28 +175,72 @@ async function metadata(path) {
   return response.text();
 }
 
-async function api(url, token, options = {}) {
-  for (let attempt = 0; attempt < 5; attempt++) {
+async function api(url, token, options = {}, { timeoutMs = 30_000, attempts = 5 } = {}) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     let response;
     try {
       response = await fetch(url, {
         ...options,
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch {
-      if (attempt === 4) throw new Error("Google API request failed before receiving a response.");
+      if (attempt === attempts - 1)
+        throw new Error("Google API request failed before receiving a response.");
       await delay(2000 * (attempt + 1));
       continue;
     }
     if (response.ok) return response.json();
-    if (![409, 429, 500, 502, 503, 504].includes(response.status) || attempt === 4) {
+    if (![409, 429, 500, 502, 503, 504].includes(response.status) || attempt === attempts - 1) {
       throw new Error(
         `Google API request to ${new URL(url).hostname} failed with HTTP ${response.status}; payload omitted.`,
       );
     }
     await delay(2000 * (attempt + 1));
   }
+}
+
+async function removeDnsRecords(config) {
+  const token = JSON.parse(await metadata("instance/service-accounts/default/token")).access_token;
+  const zoneUrl = `https://dns.googleapis.com/dns/v1/projects/${config.projectId}/managedZones/${config.dnsZone}`;
+  const names = [config.entryHostname, config.gameHostname];
+  const results = await Promise.all(
+    names.map((name) =>
+      api(dnsRecordUrl(zoneUrl, name), token, {}, { timeoutMs: 5000, attempts: 3 }),
+    ),
+  );
+  const deletions = results.flatMap((result) => result.rrsets ?? []);
+  if (!deletions.length) {
+    console.log("No VM DNS A records remained to remove.");
+    return;
+  }
+
+  const change = await api(
+    `${zoneUrl}/changes`,
+    token,
+    { method: "POST", body: JSON.stringify({ additions: [], deletions }) },
+    { timeoutMs: 5000, attempts: 3 },
+  );
+  if (!change.id) throw new Error("Cloud DNS did not return a change identifier.");
+
+  const deadline = Date.now() + 25_000;
+  let status = change.status;
+  while (status !== "done" && Date.now() < deadline) {
+    await delay(1000);
+    const current = await api(
+      `${zoneUrl}/changes/${change.id}`,
+      token,
+      {},
+      { timeoutMs: 5000, attempts: 3 },
+    );
+    status = current.status;
+  }
+  if (status !== "done")
+    throw new Error("Cloud DNS change did not reach the done state before shutdown.");
+
+  const ttlSeconds = Math.max(...deletions.map((record) => record.ttl ?? 30));
+  await delay(ttlSeconds * 1000);
+  console.log("VM DNS A records removed and their TTL window elapsed before shutdown.");
 }
 
 function compose(args, { optional = false } = {}) {
@@ -657,12 +701,14 @@ async function monitor(config) {
 }
 
 async function main() {
-  const config = JSON.parse(await readFile(`${directory}/runtime-config.json`, "utf8"));
+  const configPath = process.env.FOUNDRY_RUNTIME_CONFIG ?? `${directory}/runtime-config.json`;
+  const config = JSON.parse(await readFile(configPath, "utf8"));
   if (process.argv[2] === "start") await start(config);
   else if (process.argv[2] === "proxy") await proxy(config);
   else if (process.argv[2] === "stop") await stop();
+  else if (process.argv[2] === "cleanup-dns") await removeDnsRecords(config);
   else if (process.argv[2] === "monitor") await monitor(config);
-  else throw new Error("Expected start, proxy, or monitor command.");
+  else throw new Error("Expected start, proxy, stop, cleanup-dns, or monitor command.");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
